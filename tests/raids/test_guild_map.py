@@ -257,6 +257,20 @@ def our_group_gets_no_dots():
 
 
 @test
+def who_to_draw_is_kept_between_redraws_and_rebuilt_each_second():
+    """The minimap redraws ten times a second; the list of people is only rebuilt every second, or when a position
+    comes in."""
+    m = MapClient()
+    m.hear("Taco Lips", "P:1411:0.5100:0.5000")
+    check(m.minimap() == "Taco Lips 15 0", m.minimap())
+    m.c.run('GROUP = {{name = "Taco Lips", class = "MAGE"}}; RAID_GROUP = true; '
+            'UNIT_POS["Taco Lips"] = {map = 1411, x = 0.6, y = 0.5}')
+    check(m.minimap() == "Taco Lips 15 0", "kept within the second: %s" % m.minimap())
+    m.c.step(1)
+    check(m.minimap() == "", "joined our group, so gone a second later: %s" % m.minimap())
+
+
+@test
 def group_only_hides_everyone_while_grouped():
     m = MapClient()
     m.c.run('ScubaSounds_Options[ScubaSounds_GroupOnlyOnMap] = true')

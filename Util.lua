@@ -66,6 +66,29 @@ function ScubaSounds:AuraByIndex(unit, index, filter)
     return ok and aura or nil
 end
 
+-- The player's auras of one filter ("HELPFUL" or "HARMFUL"), read once so several checks can share them:
+-- {auras = {aura data...}, readable}. readable is false when the list was cut short because auras are secret
+function ScubaSounds:ReadPlayerAuras(filter)
+    local auras = {}
+    for i = 1, 40 do
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, filter)
+        if not ok then
+            return {
+                auras = auras,
+                readable = false
+            }
+        end
+        if not aura then
+            break
+        end
+        auras[i] = aura
+    end
+    return {
+        auras = auras,
+        readable = true
+    }
+end
+
 function ScubaSounds:FindAura(unit, spellId, filter)
     if unit == "player" then
         -- In encounters this may come back secret, which can't even be tested; treat it as not found

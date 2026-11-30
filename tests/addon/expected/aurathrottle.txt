@@ -1,0 +1,5 @@
+one change: 1 run(s), 1 buff read(s), 1 debuff read(s), fired [AuraGained Arcane Intellect]
+a burst of five: 1 run(s), 1 buff read(s), 1 debuff read(s), fired []
+more in the same moment: 0 run(s), 0 buff read(s), 0 debuff read(s), fired []
+when the interval is up: 1 run(s), 1 buff read(s), 1 debuff read(s), fired [AuraGained Power Word: Fortitude, Blinded]
+someone else's auras: 1 run(s), 1 buff read(s), 1 debuff read(s), fired []

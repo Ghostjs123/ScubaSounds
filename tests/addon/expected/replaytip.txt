@@ -22,4 +22,3 @@
   - First murloc kill: every murloc killing blow
   - First lava damage (MansNotHot): each new step into lava, at most every 3 minutes
   - Discovering Raven Hill (Cemetery): each visit to Raven Hill or its cemetery, at most every 3 minutes
-  - First death at level 12+ (StupidMistakes, OhNo): every death at 12+, and it replaces your own death sound

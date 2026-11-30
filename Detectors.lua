@@ -27,34 +27,11 @@ function ScubaSounds:FireDeath(death)
         ScubaSounds:Fire("PlayerDied", death)
         return
     end
-    -- A death seen here waits for the dying player's DIED message: their first death plays its sound instead, and it
-    -- says whether lava or a fall killed them
-    C_Timer.After(ScubaSounds.Data.FirstDeathWait, function()
-        local environment = ScubaSounds:TakeEnvironmentalDeath(death.name)
-        if not ScubaSounds:PlayFirstDeath(death.name) then
-            death.environment = environment
-            ScubaSounds:Fire("PlayerDied", death)
-        end
+    -- A death seen here waits for the dying player's DIED message, which says whether lava or a fall killed them
+    C_Timer.After(ScubaSounds.Data.LocalDeathWait, function()
+        death.environment = ScubaSounds:TakeEnvironmentalDeath(death.name)
+        ScubaSounds:Fire("PlayerDied", death)
     end)
-end
-
--- Plays a first death waiting for this name (from their DIED message, or our own death) and uses it up. False if none
-function ScubaSounds:PlayFirstDeath(name)
-    local key = name and strlower(name)
-    local entry = key and ScubaSounds.State.FirstDeaths[key]
-    if not entry then
-        return false
-    end
-    ScubaSounds.State.FirstDeaths[key] = nil
-    if GetTime() - entry.at > ScubaSounds.Data.GuildDeathDuplicateWindow then
-        return false
-    end
-    ScubaSounds:Fire("FirstDeath", {
-        sound = entry.sound,
-        sourceName = entry.name,
-        replay = entry.replay
-    })
-    return true
 end
 
 -- Lava: out of combat (environmental damage doesn't start combat), fire, and too big to be a campfire. The first tick
@@ -155,14 +132,12 @@ function ScubaSounds:CheckMindControlled()
 end
 
 -- A rogue's Blind newly on us: by its ID, or by its name when a player cast it (some NPCs cast a "Blind" of their own)
-function ScubaSounds:CheckBlinded()
+-- harmful: our debuffs from ReadPlayerAuras, else they're read here
+function ScubaSounds:CheckBlinded(harmful)
     local data = ScubaSounds.Data
     local blinded = false
-    for i = 1, 40 do
-        local aura = ScubaSounds:AuraByIndex("player", i, "HARMFUL")
-        if not aura then
-            break
-        end
+    harmful = harmful or ScubaSounds:ReadPlayerAuras("HARMFUL")
+    for _, aura in ipairs(harmful.auras) do
         local spellId, name, source = aura.spellId, aura.name, aura.sourceUnit
         if not issecretvalue(spellId) and spellId == data.BlindSpellId then
             blinded = true
@@ -217,48 +192,6 @@ function ScubaSounds:HandleHearthBound()
     ScubaSounds:Fire("HearthBound")
 end
 
--- Our own death: a first one at FirstDeathMinLevel+ picks its sound and posts the guild line. Returns the sound for
--- the DIED message, so the guild plays the same one. With "Replay one-time sounds every time", later deaths at that
--- level replay it for us only (no message), in place of our own death sound
-function ScubaSounds:CheckFirstDeath()
-    local data = ScubaSounds.Data
-    local character = ScubaSounds:FullName("player")
-    local level = UnitLevel("player")
-    if not character or issecretvalue(level) or not level or level < data.FirstDeathMinLevel then
-        return nil
-    end
-    local done = ScubaSounds_Options.FirstDeathDone
-    local replay = done[character] and ScubaSounds_Options[ScubaSounds_ReplayOneTime]
-    if done[character] and not replay then
-        return nil
-    end
-    local sound = ScubaSounds:SelectRandom(data.TriggersById.FirstDeath.sounds)
-    ScubaSounds.State.FirstDeaths[strlower(character)] = {
-        sound = sound,
-        name = character,
-        at = GetTime(),
-        replay = replay or nil
-    }
-    -- Normally our own death shows up as a death seen here (UNIT_DIED), which plays it. If that never comes, it still
-    -- plays
-    local diedAt = GetTime()
-    C_Timer.After(data.FirstDeathWait + 1, function()
-        local seenAt = ScubaSounds.State.LocalDeaths[strlower(character)]
-        if not seenAt or math.abs(seenAt - diedAt) > data.FirstDeathWait + 1 then
-            ScubaSounds:PlayFirstDeath(character)
-        end
-    end)
-    if replay then
-        return nil
-    end
-    done[character] = true
-    local shortName = UnitName("player")
-    if shortName and not issecretvalue(shortName) then
-        ScubaSounds:SendChatWhenAllowed(data.FirstDeathMessage:format(shortName), "GUILD")
-    end
-    return sound
-end
-
 -- What killed us, from the fatal hit: "lava" (environmental damage doesn't put you in combat, so a fire hit out of
 -- combat), "fall", or nil
 function ScubaSounds:EnvironmentalDeathKind(lastDamage)
@@ -280,7 +213,7 @@ function ScubaSounds:HandlePlayerDeath()
     if kind and character then
         ScubaSounds:NoteEnvironmentalDeath(character, kind)
     end
-    ScubaSounds:BroadcastDeath(lastDamage, ScubaSounds:CheckFirstDeath(), kind)
+    ScubaSounds:BroadcastDeath(lastDamage, kind)
 end
 
 function ScubaSounds:NoteEnvironmentalDeath(name, kind)
@@ -493,16 +426,14 @@ function ScubaSounds:HandleCampRestEmote(token)
     ScubaSounds:Fire("RestedAtCampfire")
 end
 
-function ScubaSounds:HasCampfireNearby()
+-- helpful: our buffs from ReadPlayerAuras, else they're read here
+function ScubaSounds:HasCampfireNearby(helpful)
     local data = ScubaSounds.Data
     if C_UnitAuras.GetPlayerAuraBySpellID(data.CampfireNearbySpellId) then
         return true
     end
-    for i = 1, 40 do
-        local aura = ScubaSounds:AuraByIndex("player", i, "HELPFUL")
-        if not aura then
-            return false
-        end
+    helpful = helpful or ScubaSounds:ReadPlayerAuras("HELPFUL")
+    for _, aura in ipairs(helpful.auras) do
         if not issecretvalue(aura.name) and ScubaSounds:EqualsIgnoreCase(aura.name, data.CampfireNearbyName) then
             return true
         end
@@ -512,16 +443,11 @@ end
 
 -- Our Well Fed buff (matched by name: every food's has its own spell ID). Returns whether the buffs could be read, and
 -- its expiration (GetTime) when it's there. Combat can hide buffs, and then nothing about it can be told
-local function ReadWellFed()
+-- helpful: our buffs from ReadPlayerAuras, else they're read here
+local function ReadWellFed(helpful)
     local name = ScubaSounds.Data.WellFedName
-    for i = 1, 40 do
-        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-        if not ok then
-            return false
-        end
-        if not aura then
-            return true, nil
-        end
+    helpful = helpful or ScubaSounds:ReadPlayerAuras("HELPFUL")
+    for _, aura in ipairs(helpful.auras) do
         if issecretvalue(aura.name) then
             return false
         end
@@ -533,15 +459,15 @@ local function ReadWellFed()
             return true, type(expires) == "number" and expires > 0 and expires or nil
         end
     end
-    return true, nil
+    return helpful.readable, nil
 end
 
 -- Well Fed running out on its own: gone at about the time it was due to end. Taken off early (right-click, dying) it
 -- stays quiet. Gone while buffs were hidden, it's noticed once they can be read again, after combat. Eating again
 -- replaces it, so a gap that short is checked again a moment later
-function ScubaSounds:CheckWellFed()
+function ScubaSounds:CheckWellFed(helpful)
     local state, data = ScubaSounds.State, ScubaSounds.Data
-    local readable, expires = ReadWellFed()
+    local readable, expires = ReadWellFed(helpful)
     if not readable then
         return
     end
@@ -568,10 +494,39 @@ function ScubaSounds:CheckWellFed()
     end)
 end
 
-function ScubaSounds:HandlePlayerAura()
+-- Our auras changed. UNIT_AURA can fire many times a second in combat, so the checks run at most once every
+-- AuraCheckInterval: straight away when they haven't run lately, else once when the interval is up
+function ScubaSounds:QueuePlayerAuraCheck()
+    local state = ScubaSounds.State
+    if state.AuraCheckQueued then
+        return
+    end
+    local wait = (state.LastAuraCheckAt or -math.huge) + ScubaSounds.Data.AuraCheckInterval - GetTime()
+    if wait <= 0 then
+        ScubaSounds:CheckPlayerAuras()
+        return
+    end
+    state.AuraCheckQueued = true
+    C_Timer.After(wait, function()
+        state.AuraCheckQueued = false
+        ScubaSounds:CheckPlayerAuras()
+    end)
+end
+
+-- Every aura check, sharing one read of our buffs and one of our debuffs
+function ScubaSounds:CheckPlayerAuras()
+    ScubaSounds.State.LastAuraCheckAt = GetTime()
+    ScubaSounds:HandlePlayerAura(ScubaSounds:ReadPlayerAuras("HELPFUL"))
+    ScubaSounds:CheckMindControlled()
+    ScubaSounds:CheckBlinded(ScubaSounds:ReadPlayerAuras("HARMFUL"))
+end
+
+-- helpful: our buffs from ReadPlayerAuras, else they're read here
+function ScubaSounds:HandlePlayerAura(helpful)
+    helpful = helpful or ScubaSounds:ReadPlayerAuras("HELPFUL")
     ScubaSounds:CheckDismount()
-    ScubaSounds:CheckWellFed()
-    if ScubaSounds.State.RestedAtThisCampfire and not ScubaSounds:HasCampfireNearby() then
+    ScubaSounds:CheckWellFed(helpful)
+    if ScubaSounds.State.RestedAtThisCampfire and not ScubaSounds:HasCampfireNearby(helpful) then
         ScubaSounds.State.RestedAtThisCampfire = false -- left the campfire
     end
     ScubaSounds:Fire("PlayerAurasChanged")
@@ -586,11 +541,7 @@ function ScubaSounds:HandlePlayerAura()
     local currentAuras = {}
     local gained = {}
     local gainedNames = {}
-    for i = 1, 40 do
-        local aura = ScubaSounds:AuraByIndex("player", i, "HELPFUL")
-        if not aura then
-            break
-        end
+    for _, aura in ipairs(helpful.auras) do
         local spellId = aura.spellId
         if not issecretvalue(spellId) and ScubaSounds:IsRecentAura(aura.duration, aura.expirationTime) then
             if not ScubaSounds.State.ActiveAuras[spellId] then

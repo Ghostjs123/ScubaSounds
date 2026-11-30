@@ -181,11 +181,6 @@ AddTrigger("MurlocKilled", "OtherDeaths", "WW91IGtpbGwgYSBtdXJsb2MgZm9yIHRoZSBma
     newInForever = true
 })
 
-AddTrigger("FirstDeath", "OtherDeaths", "QSBndWlsZCBtZW1iZXIgZGllcyBmb3IgdGhlIGZpcnN0IHRpbWUgYXQgbGV2ZWwgMTIgb3IgaGlnaGVyIChvbmNlIHBlciBjaGFyYWN0ZXIp", {"StupidMistakes", "OhNo"}, {
-    on = "FirstDeath",
-    newInForever = true
-})
-
 AddTrigger("ExplosiveKill", "OtherDeaths", "WW91IGxhbmQgYSBraWxsaW5nIGJsb3cgd2l0aCBhIGdyZW5hZGUgb3IgZHluYW1pdGU=", {"Brick"}, {
     on = "ExplosiveKill",
     newInForever = true

@@ -184,9 +184,6 @@ ScubaSounds.Data.ReplayOneTimeSounds = {{
 }, {
     triggers = {"CemeteryDiscovered"},
     text = "RGlzY292ZXJpbmcgUmF2ZW4gSGlsbCAoQ2VtZXRlcnkpOiBlYWNoIHZpc2l0IHRvIFJhdmVuIEhpbGwgb3IgaXRzIGNlbWV0ZXJ5LCBhdCBtb3N0IGV2ZXJ5IDMgbWludXRlcw=="
-}, {
-    triggers = {"FirstDeath"},
-    text = "Rmlyc3QgZGVhdGggYXQgbGV2ZWwgMTIrIChTdHVwaWRNaXN0YWtlcywgT2hObyk6IGV2ZXJ5IGRlYXRoIGF0IDEyKywgYW5kIGl0IHJlcGxhY2VzIHlvdXIgb3duIGRlYXRoIHNvdW5k"
 }}
 -- Trigger cooldowns longer than this many seconds are saved, so a /reload doesn't reset them
 ScubaSounds.Data.SavedCooldownMin = 60
@@ -364,6 +361,7 @@ ScubaSounds.Data.PlainsrunningMinStacks = 30 -- below this the speed is from som
 ScubaSounds.Data.BaseRunSpeed = BASE_MOVEMENT_SPEED or 7 -- yards per second
 ScubaSounds.Data.SpeedTolerance = 0.05 -- yards per second
 ScubaSounds.Data.SpeedCheckInterval = 0.5 -- seconds
+ScubaSounds.Data.AuraCheckInterval = 0.2 -- seconds; the most often our aura checks run (UNIT_AURA can fire far more)
 ScubaSounds.Data.RingSlots = {
     [INVSLOT_FINGER1 or 11] = true,
     [INVSLOT_FINGER2 or 12] = true
@@ -563,12 +561,9 @@ ScubaSounds.Data.StatsRequestDelay = 10 -- seconds after logging in, once the gu
 ScubaSounds.Data.GuildDeathMaxAge = 15 -- seconds
 ScubaSounds.Data.GuildDeathWait = 1.5 -- seconds
 ScubaSounds.Data.GuildDeathDuplicateWindow = 20 -- seconds
--- A character's first death at FirstDeathMinLevel or higher plays a FirstDeath sound for the whole guild instead of
--- their death sound, and posts FirstDeathMessage (with the character's name) in guild chat. Death sounds for deaths
--- seen here wait FirstDeathWait seconds for the dying player's DIED message, which says whether it's their first
-ScubaSounds.Data.FirstDeathMinLevel = 12
-ScubaSounds.Data.FirstDeathWait = 1 -- seconds
-ScubaSounds.Data.FirstDeathMessage = "Alert: Retard (%s) has died"
+-- Death sounds for deaths seen here wait LocalDeathWait seconds for the dying player's DIED message, which says
+-- whether lava or a fall killed them
+ScubaSounds.Data.LocalDeathWait = 1 -- seconds
 -- "Play every sound": a guildmate's play arriving later than this (held up by lockdown) is dropped
 ScubaSounds.Data.PlayedMaxAge = 15 -- seconds
 ScubaSounds.Data.StatsReplyDelay = 30 -- seconds; replies are spread out so the guild doesn't answer at once
@@ -722,7 +717,6 @@ ScubaSounds.State.RecentDeathSoundsCount = 0
 ScubaSounds.State.FactionStandings = {} -- faction name -> standing ID last seen this session
 ScubaSounds.State.EverySoundPlaying = {} -- "Play every sound": sound -> GetTime() its last play here ends
 ScubaSounds.State.LastFirstCastAt = {} -- first-cast kind -> GetTime() it last counted (see FirstCastRepeatWindow)
-ScubaSounds.State.FirstDeaths = {} -- lowercased full name -> {sound, name, at, replay}: a first death waiting to play
 ScubaSounds.State.SyncedDiscoveries = {} -- guildmate who logged in -> discoveries new to us from their push
 ScubaSounds.State.LocalDeaths = {} -- lowercased full name -> GetTime() of the last death seen here (UNIT_DIED)
 ScubaSounds.State.AddonWhisperTargets = {} -- lowercased whisper target -> GetTime() we last whispered an addon message

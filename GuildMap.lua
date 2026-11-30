@@ -12,6 +12,7 @@ local SEND_INTERVAL = 5 -- seconds between our position updates
 local STALE_AFTER = 3 * SEND_INTERVAL + 2 -- seconds without an update before a dot goes away
 local WORLD_MAP_REFRESH = 0.5 -- seconds between world map redraws while it's open
 local MINIMAP_REFRESH = 0.1 -- seconds between minimap redraws
+local PEOPLE_REFRESH = 1 -- seconds between rebuilds of who to draw; a position coming in rebuilds it on the next draw
 local DOT_SIZE = 10
 local MINIMAP_DOT_SIZE = 8
 local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
@@ -24,7 +25,12 @@ local MINIMAP_DIAMETER = {
 local GuildMap = {}
 ScubaSounds.GuildMap = GuildMap
 
-local positions = {} -- name key -> {name, map, x, y, at} from guildmates' messages; {hidden = true, at} once inside
+-- name key -> {key, name, map, x, y, continent, world, class, at} from guildmates' messages; {hidden = true, at} once
+-- inside. The world position is worked out once, when the message comes in
+local positions = {}
+local people = {} -- who to draw, rebuilt by People()
+local peopleBuiltAt
+local peopleStale = true
 local frame = CreateFrame("Frame")
 local ticker
 local wasSharing = false -- whether our last message was a position (so turning it off sends "hidden" once)
@@ -116,11 +122,20 @@ end
 -- =================================================================
 -- Receiving theirs
 -- =================================================================
+local function WorldPosition(map, x, y)
+    local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
+    if not ok or not Number(continent) or type(world) ~= "table" then
+        return nil
+    end
+    return continent, world
+end
+
 local function Receive(text, sender)
     local key = NameKey(sender)
     if not key or key == NameKey(ScubaSounds:FullName("player")) then
         return
     end
+    peopleStale = true
     if text == "H" then
         positions[key] = {
             hidden = true,
@@ -133,11 +148,15 @@ local function Receive(text, sender)
     if not (map and x and y) or x < 0 or x > 1 or y < 0 or y > 1 then
         return
     end
+    local continent, world = WorldPosition(map, x, y)
     positions[key] = {
+        key = key,
         name = sender,
         map = map,
         x = x,
         y = y,
+        continent = continent,
+        world = world,
         at = GetTime()
     }
 end
@@ -162,18 +181,9 @@ local function GroupUnits()
     return units
 end
 
-local function WorldPosition(map, x, y)
-    local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
-    if not ok or not Number(continent) or type(world) ~= "table" then
-        return nil
-    end
-    return continent, world
-end
-
--- Everyone to draw: {key, name, class, map, continent, world}. Our party or raid is left out: the game already
--- shows them on both maps. With the group-only option on, nobody is drawn while we're grouped
-local function People()
-    local now = GetTime()
+-- Everyone to draw: their positions entries, with class. Our party or raid is left out: the game already shows them
+-- on both maps. With the group-only option on, nobody is drawn while we're grouped
+local function BuildPeople(now)
     local people, inGroup = {}, {}
     local Raids = ScubaSounds.Raids
     if ScubaSounds_Options[ScubaSounds_GroupOnlyOnMap] == true then
@@ -192,18 +202,20 @@ local function People()
         if now - synced.at > STALE_AFTER then
             positions[key] = nil
         elseif not synced.hidden and not inGroup[key] then
-            table.insert(people, {
-                key = key,
-                name = synced.name,
-                map = synced.map,
-                x = synced.x,
-                y = synced.y
-            })
+            synced.class = Raids:ClassOf(key)
+            table.insert(people, synced)
         end
     end
-    for _, person in ipairs(people) do
-        person.class = Raids:ClassOf(person.key)
-        person.continent, person.world = WorldPosition(person.map, person.x, person.y)
+    return people
+end
+
+-- The minimap redraws many times a second, so the list is kept and only rebuilt every PEOPLE_REFRESH seconds, or
+-- after a position came in
+local function People()
+    local now = GetTime()
+    if peopleStale or not peopleBuiltAt or now - peopleBuiltAt >= PEOPLE_REFRESH then
+        people = BuildPeople(now)
+        peopleBuiltAt, peopleStale = now, false
     end
     return people
 end
@@ -286,6 +298,7 @@ function GuildMap:Diagnose()
     else
         DEFAULT_CHAT_FRAME:AddMessage("   rect: none")
     end
+    peopleStale = true
     local people = People()
     if #people == 0 then
         DEFAULT_CHAT_FRAME:AddMessage("   nobody to draw (no recent positions, or all grouped/hidden)")
@@ -450,7 +463,8 @@ local function DrawMinimap()
     minimapDots = minimapDots or DotPool(Minimap, MINIMAP_DOT_SIZE)
     minimapDots.used = 0
     local map, myX, myY
-    if Showing() and not Inside() then
+    local drawing = Showing() and not Inside() and People() or {}
+    if #drawing > 0 then
         map, myX, myY = UnitMapPosition("player")
     end
     local size = map and MapSize(map)
@@ -461,7 +475,7 @@ local function DrawMinimap()
         if GetCVar("rotateMinimap") == "1" then
             facing = Number(GetPlayerFacing())
         end
-        for _, person in ipairs(People()) do
+        for _, person in ipairs(drawing) do
             local x, y = OnMap(person, map)
             if x then
                 local east, north = (x - myX) * size[1], (myY - y) * size[2]

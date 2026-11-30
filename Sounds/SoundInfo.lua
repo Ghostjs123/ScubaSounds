@@ -712,6 +712,7 @@ ScubaSounds.Audio.SoundInfo = {
         timeout = 1
     },
     ["OhNo"] = {
+        formerUse = "Used to play on a guild member's first death at level 12 or higher",
         extension = "ogg",
         duration = 5,
         canOverlapSelf = false,
@@ -987,6 +988,7 @@ ScubaSounds.Audio.SoundInfo = {
         credit = "Shib"
     },
     ["StupidMistakes"] = {
+        formerUse = "Used to play on a guild member's first death at level 12 or higher",
         extension = "ogg",
         duration = 2,
         canOverlapSelf = false,

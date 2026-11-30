@@ -176,7 +176,7 @@ function ScubaSounds:InitOptions()
         end
     end
     options.GoldMilestonesDone = options.GoldMilestonesDone or {} -- gold amount -> true, account-wide
-    options.FirstDeathDone = options.FirstDeathDone or {} -- character -> true after their first death at 12+
+    options.FirstDeathDone = nil -- from the removed first death sound
     options.FirstLavaDone = options.FirstLavaDone or {} -- character -> true after their first lava damage
     options.CemeteryDone = options.CemeteryDone or {} -- character -> true once Raven Hill (or its cemetery) is found
     -- First-cast kind ("bestialWrath") -> character -> true after their first cast

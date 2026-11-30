@@ -598,9 +598,7 @@ end
 
 function ScubaSounds.Events:UNIT_AURA(unitTarget)
     if unitTarget == "player" then
-        ScubaSounds:HandlePlayerAura()
-        ScubaSounds:CheckMindControlled()
-        ScubaSounds:CheckBlinded()
+        ScubaSounds:QueuePlayerAuraCheck()
     end
 end
 
