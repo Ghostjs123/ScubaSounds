@@ -51,6 +51,7 @@ ScubaSounds.Data.NotableLoot = {{
             14152, -- Robe of the Archmage
             14154, -- Truefaith Vestments
             14153, -- Robe of the Void
+            14146, -- Gloves of Spell Mastery
         }
     }, {
         name = "Recipes",
@@ -69,6 +70,7 @@ ScubaSounds.Data.NotableLoot = {{
             14512, -- Pattern: Truefaith Vestments
             14514, -- Pattern: Robe of the Void
             15772, -- Pattern: Devilsaur Leggings
+            14511, -- Pattern: Gloves of Spell Mastery
         }
     }, {
         name = "Out in the World",
@@ -112,6 +114,29 @@ ScubaSounds.Data.NotableLoot = {{
             14551, -- Edgemaster's Handguards
             14553, -- Sash of Mercy
             14554, -- Cloudkeeper Legplates
+            647, -- Destiny
+            1263, -- Brain Hacker
+            2801, -- Blade of Hanna
+            870, -- Fiery War Axe
+            809, -- Bloodrazor
+            810, -- Hammer of the Northern Wind
+            2163, -- Shadowblade
+            2164, -- Gut Ripper
+            2824, -- Hurricane
+            2825, -- Bow of Searing Arrows
+            2099, -- Dwarven Hand Cannon
+            1979, -- Wall of the Dead
+            2245, -- Helm of Narv
+            3075, -- Eye of Flame
+            940, -- Robes of Insight
+            14549, -- Boots of Avoidance
+            14550, -- Bladebane Armguards
+            14552, -- Stockade Pauldrons
+            1443, -- Jeweled Amulet of Cainwyn
+            14558, -- Lady Maye's Pendant
+            1980, -- Underworld Band
+            833, -- Lifestone
+            14557, -- The Lion Horn of Stormwind
         }
     }, {
         name = "World Boss Items",
