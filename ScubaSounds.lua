@@ -528,7 +528,10 @@ ScubaSounds.Data.ChatSoundEvents = {"CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_P
                                     "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING", "CHAT_MSG_GUILD",
                                     "CHAT_MSG_OFFICER", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM",
                                     "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_CHANNEL"}
-ScubaSounds.Data.DiscoveryLinkType = "scubasounds"
+-- The game's own link type for addons: clicks come to us through EventRegistry's "SetItemRef" callback, so SetItemRef
+-- itself is never replaced (replacing it taints every chat link click, which blocks protected actions like guild
+-- invites from a player name's menu)
+ScubaSounds.Data.DiscoveryLinkType = "addon:ScubaSounds"
 -- Spell link blue, which players already know to click, after the options window's play button
 ScubaSounds.Data.DiscoveryLinkColor = "ff71d5ff"
 ScubaSounds.Data.DiscoveryLinkIcon = "|TInterface\\Buttons\\UI-SpellbookIcon-NextPage-Up:0|t"

@@ -858,6 +858,18 @@ function ScubaSounds:DiscoveryLink(sound, tabName)
                data.DiscoveryLinkIcon .. "[" .. sound .. " (" .. tabName .. " tab)]|h|r"
 end
 
+-- The sound and tab name of one of our links ("addon:ScubaSounds:<sound>:<tab>"), or nil for any other link
+function ScubaSounds:ParseDiscoveryLink(link)
+    if issecretvalue(link) or type(link) ~= "string" then
+        return nil
+    end
+    local prefix = ScubaSounds.Data.DiscoveryLinkType .. ":"
+    if link:sub(1, #prefix) ~= prefix then
+        return nil
+    end
+    return link:sub(#prefix + 1):match("^(%w+):(.+)$")
+end
+
 -- Shift-click on a sound: "[Sound (Tab tab)]" into the chat box being typed in, or a new one, like an item link
 function ScubaSounds:LinkSoundInChat(sound, tabName)
     local text = ScubaSounds.Data.ChatSoundFormat:format(sound, tabName)
@@ -1043,25 +1055,25 @@ function ScubaSounds:SetUpDiscoveryLinks()
     ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, message)
         return ScubaSounds:IsAddonWhisperError(message)
     end)
-    -- Our links never reach the game's own handling, which doesn't know them
-    local setItemRef = SetItemRef
-    SetItemRef = function(link, ...)
-        local linkType, sound, tabName = strsplit(":", link or "", 3)
-        if linkType ~= data.DiscoveryLinkType then
-            return setItemRef(link, ...)
-        end
-        -- Shift opens the tab, ctrl opens it and plays, a plain click plays
-        if IsShiftKeyDown() or IsControlKeyDown() then
-            ScubaSounds:ShowOptionsTab(tabName, sound)
-        end
-        if not IsShiftKeyDown() and ScubaSounds.Audio.SoundInfo[sound] then
-            ScubaSounds:PreviewSound(sound)
-        end
+    if EventRegistry then
+        EventRegistry:RegisterCallback("SetItemRef", function(_, link)
+            local sound, tabName = ScubaSounds:ParseDiscoveryLink(link)
+            if not sound then
+                return
+            end
+            -- Shift opens the tab, ctrl opens it and plays, a plain click plays
+            if IsShiftKeyDown() or IsControlKeyDown() then
+                ScubaSounds:ShowOptionsTab(tabName, sound)
+            end
+            if not IsShiftKeyDown() and ScubaSounds.Audio.SoundInfo[sound] then
+                ScubaSounds:PreviewSound(sound)
+            end
+        end, ScubaSounds)
     end
     -- Hovering one says what clicking does, since chat links get no other hover feedback
     local function onEnter(self, link)
-        local linkType, sound, tabName = strsplit(":", link or "", 3)
-        if linkType ~= data.DiscoveryLinkType then
+        local sound, tabName = ScubaSounds:ParseDiscoveryLink(link)
+        if not sound then
             return
         end
         GameTooltip:SetOwner(self, "ANCHOR_CURSOR")

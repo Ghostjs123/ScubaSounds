@@ -15,6 +15,13 @@ ChatFrame_AddMessageEventFilter = function(event, fn)
   table.insert(FILTERS[event], fn)
 end
 NUM_CHAT_WINDOWS = 0
+-- The game's EventRegistry: "SetItemRef" callbacks get every chat link click
+LINK_CALLBACKS = {}
+EventRegistry = {RegisterCallback = function(_, event, fn, owner)
+  if event == "SetItemRef" then table.insert(LINK_CALLBACKS, {fn = fn, owner = owner}) end
+end}
+ORIGINAL_SET_ITEM_REF = function() end
+SetItemRef = ORIGINAL_SET_ITEM_REF
 issecretvalue = function() return false end
 strlower = string.lower
 GetServerTime = function() return 1800000000 end
@@ -95,5 +102,19 @@ local printed
 DEFAULT_CHAT_FRAME = {AddMessage = function(_, m) printed = m end}
 S:SendChat(S.Data.DiscoveryMessage:format("Me-X", "Mario1Up", "Level Ups"), "GUILD")
 table.insert(out, "guildless: " .. printed:gsub("|", "!"))
+-- Clicking links: ours plays the sound through EventRegistry; SetItemRef stays the game's own (replacing it taints
+-- every link click, blocking guild invites from a player name's menu)
+table.insert(out, "SetItemRef untouched: " .. tostring(SetItemRef == ORIGINAL_SET_ITEM_REF))
+local previewed = {}
+S.PreviewSound = function(_, sound) table.insert(previewed, sound) end
+IsShiftKeyDown = function() return false end
+IsControlKeyDown = function() return false end
+local function click(link)
+  for _, cb in ipairs(LINK_CALLBACKS) do cb.fn(cb.owner, link, "[x]", "LeftButton") end
+end
+click("addon:ScubaSounds:Mario1Up:Level Ups")
+click("player:Kay-X")
+click("addon:OtherAddon:Mario1Up:Level Ups")
+table.insert(out, "clicked ours, a player's and another addon's: played " .. table.concat(previewed, ", "))
 return table.concat(out, "\n")
 '''))
