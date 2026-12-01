@@ -42,6 +42,12 @@ ScubaSounds.Data.NotableLoot = {{
             19290, -- Darkmoon Card: Twisting Nether
         }
     }, {
+        name = "Undermine Satchel",
+        items = {
+            272014, -- Silver Necklace
+            272001, -- Gold Ring
+        }
+    }, {
         name = "Crafted",
         items = {
             12640, -- Lionheart Helm
@@ -335,6 +341,12 @@ ScubaSounds.Data.NotableLoot = {{
             12364, -- Huge Emerald
             12800, -- Azerothian Diamond
             12799, -- Large Opal
+        }
+    }, {
+        name = "Undermine Satchel",
+        items = {
+            272016, -- Gold Nugget
+            272015, -- Huge Quartz Gem
         }
     }, {
         name = "Bad World Drop Epics",

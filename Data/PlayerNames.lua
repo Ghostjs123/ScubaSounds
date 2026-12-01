@@ -210,6 +210,7 @@ ScubaSounds.Data.RaidOfficers = {
     [Cousy] = true,
     [Hippie] = true,
     [Kaymon] = true,
+    [Sevvy] = true,
     [Starrs] = true,
     [Stud] = true
 }
