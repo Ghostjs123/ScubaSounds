@@ -28,6 +28,7 @@ local Kaymon = "Kaymon"
 local Keyteor = "Keyteor"
 local Laak = "Laak"
 local Leaflix = "Leaflix"
+local Mangan = "Mangan"
 local Nacho = "Nacho"
 local Nigel = "Nigel"
 local Nips = "Nips"
@@ -70,6 +71,7 @@ ScubaSounds.Data.PlayerNames = {
     [Keyteor] = {"Keytor", "Seiken", "Keyteor Densetsu", "Keyteor Junior"},
     [Laak] = {"Laak", "Laak Luster"},
     [Leaflix] = {"Leaflix"},
+    [Mangan] = {"Mangan", "Mangan Junior"},
     [Nacho] = {"Nachô", "Robot Shark"},
     [Nigel] = {"Nigelsworth", "Nigel", "Nigel Mcdoogle"},
     [Nips] = {"Nips", "Lx", "Px", "Ni Ps"},
@@ -171,6 +173,7 @@ ScubaSounds.Data.TrueNames = {
     Keyteor = Keyteor,
     Laak = Laak,
     Leaflix = Leaflix,
+    Mangan = Mangan,
     Nacho = Nacho,
     Nigel = Nigel,
     Nips = Nips,
@@ -192,20 +195,23 @@ ScubaSounds.Data.TrueNames = {
     Zarix = Zarix
 }
 
--- The "gz nigel" whisperers: character or true names
+-- The "gz nigel" whisperers, by true name
 ScubaSounds_GzNigelSenders = {
-    ["Aloha"] = true,
+    [Fahb] = true,
+    [Kaymon] = true,
+    [Mangan] = true,
     [Stavis] = true,
-    [Zarix] = true,
-    ["Fahbulous"] = true,
-    ["Mangan"] = true,
-    [Kaymon] = true
+    [Zarix] = true
 }
 
 -- Raid tracking officers by person (every one of their characters counts), on top of the officer guild ranks (see
 -- RaidTracking\Raids.lua)
 ScubaSounds.Data.RaidOfficers = {
-    [Kaymon] = true
+    [Cousy] = true,
+    [Hippie] = true,
+    [Kaymon] = true,
+    [Starrs] = true,
+    [Stud] = true
 }
 
 -- Bobmoney prank target (the prank's other constants are in ScubaSounds.lua)
@@ -238,8 +244,7 @@ end
 
 function ScubaSounds:IsGzNigelSender()
     local name = ScubaSounds:FullName("player")
-    return name ~= nil and (ScubaSounds:IsNameInSet(name, ScubaSounds_GzNigelSenders) or
-               ScubaSounds:IsNameInSet(ScubaSounds:GetTruePlayerName(name), ScubaSounds_GzNigelSenders))
+    return name ~= nil and ScubaSounds:IsNameInSet(ScubaSounds:GetTruePlayerName(name), ScubaSounds_GzNigelSenders)
 end
 
 function ScubaSounds:IsNameInSet(name, set)
