@@ -274,29 +274,3 @@ function ScubaSounds:SelectRandom(list)
     local index = math.random(1, #list)
     return list[index]
 end
-
-function ScubaSounds:GetWeekIndex(list)
-    local now = time(date("!*t")) -- current UTC timestamp
-    local nowDate = date("!*t", now)
-
-    -- Calculate how many days since last Tuesday (Tuesday = 2 in Lua date)
-    local daysSinceTuesday = (nowDate.wday - 3) % 7 -- 1=Sunday, 2=Monday, 3=Tuesday...
-
-    -- Find the most recent Tuesday at 00:00 UTC
-    local lastTuesday = now - (daysSinceTuesday * 86400)
-    local tuesdayWeek = date("!*t", lastTuesday)
-
-    -- Get ISO-like year and day-of-year of that Tuesday
-    local tuesdayYear = tuesdayWeek.year
-    local jan1 = time({
-        year = tuesdayYear,
-        month = 1,
-        day = 1,
-        hour = 0
-    })
-    local daysSinceJan1 = math.floor((lastTuesday - jan1) / 86400)
-
-    -- Week number since first Tuesday of the year
-    local weekIndex = math.floor(daysSinceJan1 / 7) + 1
-    return (weekIndex - 1) % #list + 1
-end

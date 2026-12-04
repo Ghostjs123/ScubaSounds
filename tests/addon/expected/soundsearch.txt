@@ -1,0 +1,17 @@
+Loot, no search: 14 of 14 shown, grid height 128, no matches false, scroll 0
+  67@0:0, BonVoyagePussy@0:18, Downer@0:36, HelloThere@0:54, Moneyx6@0:72, Nice@0:90, OhBabyATriple@0:108, PotionSeller@1:0, RichBitch@1:18, SameTime@1:36, Sheesh+ZeldaItem@1:54, StoleThatShit@2:0, TakeMyMoney@2:18, Vampire@2:36
+by name, any case: 1 of 14 shown, grid height 19, no matches false, scroll 0
+  Downer@0:0
+by a secret trigger's text: 0 of 14 shown, grid height 19, no matches true, scroll 0
+  
+by a discovered trigger's text: 1 of 14 shown, grid height 19, no matches false, scroll 0
+  Downer@0:0
+nothing: 0 of 14 shown, grid height 19, no matches true, scroll 0
+  
+emptied: 14 of 14 shown, grid height 128, no matches false, scroll 0
+  67@0:0, BonVoyagePussy@0:18, Downer@0:36, HelloThere@0:54, Moneyx6@0:72, Nice@0:90, OhBabyATriple@0:108, PotionSeller@1:0, RichBitch@1:18, SameTime@1:36, Sheesh+ZeldaItem@1:54, StoleThatShit@2:0, TakeMyMoney@2:18, Vampire@2:36
+Level Ups, one group's rows: 1 of 40 shown, grid height 19, no matches false, scroll 0
+  ZugZug@0:0
+linking a sound the search hides empties it: 40 of 40 shown, grid height 253, no matches false, scroll 0
+  AddonComplete@0:0, BigJobHuh@0:18, BotwItemGet@0:36, ChronoTrigger@0:54, Diablo2LevelUp@0:72, DragonQuestLevelUp@0:90, EldenRingVictory@0:108, Fallout3LevelUp@0:126, FF7Victory@0:144, FFXIVLevelUp@0:162, FireEmblemLevelUp@0:180, FlawlessVictory@0:198, GoldenSunVictory@0:216, InTheRearWithTheGear@0:234, JobsDone@1:0, JobsFinished@1:18, Mario1Up@1:36, Mario64StarGet@1:54, MarioPowerUp@1:72, MinecraftAchievement@1:90, MinecraftLevelUp@1:108, MissionPassed@1:126, MutationComplete@1:144, OdeToJoy@1:162, PokemonGymBadge@1:180, PokemonLevelUp@1:198, ProtossUpgrade@1:216, RuneScapeLevelUp@1:234, SkyrimLevelUp@2:0, Sonic3OneUp@2:18, SunshineShineGet@2:36, SuperSaiyan@2:54, Trumpet@2:72, Warcraft3LevelUp@2:90, WorkComplete@2:108, WorkWork@2:126, YouDoButYouDont@2:144, ZeldaHeartContainer@2:162, ZeldaItemGet@2:180, ZugZug@2:198
+glow at y -4 = the row's -1

@@ -24,6 +24,9 @@ local GRID_TOP = Style.GRID_TOP
 local GRID_SCROLL_TOP = Style.GRID_SCROLL_TOP
 local CATEGORY_TOGGLES_Y = Style.CATEGORY_TOGGLES_Y
 local CATEGORY_SEPARATOR_Y = Style.CATEGORY_SEPARATOR_Y
+local SEARCH_WIDTH = Style.SEARCH_WIDTH
+local SEARCH_HEIGHT = Style.SEARCH_HEIGHT
+local SEARCH_Y = Style.SEARCH_Y
 local GROUP_INSET = Style.GROUP_INSET
 local GROUP_HEADER_TOP = Style.GROUP_HEADER_TOP
 local GROUP_HEADER_HEIGHT = Style.GROUP_HEADER_HEIGHT
@@ -138,6 +141,12 @@ end
 -- row per sound. Items are placed in reading order; a group fills its column for its header plus one row per sound
 -- Also returns the trigger when the whole tab is one group
 function ScubaSounds:LayoutCategory(category)
+    local items, tabTrigger = ScubaSounds:CategoryItems(category)
+    return items, ScubaSounds:PlaceCategoryItems(items), tabTrigger
+end
+
+-- The grid's items (see LayoutCategory), sorted by their first sound, each with its height
+function ScubaSounds:CategoryItems(category)
     local items = {}
     local tabTrigger
     if category.unused then
@@ -188,16 +197,22 @@ function ScubaSounds:LayoutCategory(category)
     table.sort(items, function(a, b)
         return strlower(a.sounds[1]) < strlower(b.sounds[1])
     end)
-
-    -- Items read down column 1, then column 2, then column 3. Columns are filled in order up to the shortest height
-    -- that fits everything in COLUMNS columns, so they come out as even as the items allow
-    local total = 0
     for _, item in ipairs(items) do
         item.height = ROW_HEIGHT
         if item.trigger then
             item.height = GROUP_MARGIN_TOP + GROUP_HEADER_HEIGHT + ROW_HEIGHT * #item.sounds + GROUP_PADDING +
                               GROUP_MARGIN_BOTTOM
         end
+    end
+    return items, tabTrigger
+end
+
+-- Gives each item its column and its y within it, and returns the tallest column's height. Items read down column 1,
+-- then column 2, then column 3. Columns are filled in order up to the shortest height that fits everything in COLUMNS
+-- columns, so they come out as even as the items allow
+function ScubaSounds:PlaceCategoryItems(items)
+    local total = 0
+    for _, item in ipairs(items) do
         total = total + item.height
     end
     local function fill(limit)
@@ -215,10 +230,10 @@ function ScubaSounds:LayoutCategory(category)
     for limit = math.ceil(total / COLUMNS), total do
         local fits, contentHeight = fill(limit)
         if fits then
-            return items, contentHeight, tabTrigger
+            return contentHeight
         end
     end
-    return items, select(2, fill(total)), tabTrigger
+    return select(2, fill(total))
 end
 
 function ScubaSounds:GetTriggerTooltipText(trigger, sound)
@@ -439,9 +454,11 @@ function ScubaSounds:CreateSoundRow(page, category, sound, x, y, inGroup)
     end)
     text.Sound = sound
     table.insert(page.Names, text)
+    -- Where the row is within its cell (page is the cell); PlaceCells adds where the cell is on the grid
     page.RowSpots[sound] = {
-        x = x,
-        y = y
+        cell = page,
+        dx = x,
+        dy = y
     }
 
     if not category.unused and not inGroup then
@@ -519,6 +536,135 @@ function ScubaSounds:RefreshCategoryPage(page)
     end
 end
 
+-- =================================================================
+-- Search
+-- =================================================================
+-- An item matches when one of its sounds' names has the text in it, or what sets one off in this tab does, for
+-- triggers that are no longer secrets. Ignores case
+local function ItemMatches(category, item, query)
+    if query == "" then
+        return true
+    end
+    for _, sound in ipairs(item.sounds) do
+        if strlower(sound):find(query, 1, true) then
+            return true
+        end
+        if not category.unused then
+            for _, trigger in ipairs(ScubaSounds:SoundTriggers(category.id, sound)) do
+                if not ScubaSounds:IsHiddenSecret(trigger) and
+                    strlower(ScubaSounds:TriggerText(trigger)):find(query, 1, true) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- Shows the items matching query (already lowercase), laid out as if they were the tab's only ones, and hides the rest.
+-- Returns the tallest column's height
+function ScubaSounds:PlaceCells(page, query)
+    local shown = {}
+    for _, item in ipairs(page.Items) do
+        local matches = ItemMatches(page.Category, item, query)
+        item.cell:SetShown(matches)
+        item.cell.Matches = matches
+        if matches then
+            table.insert(shown, item)
+        end
+    end
+    local contentHeight = ScubaSounds:PlaceCategoryItems(shown)
+    for _, item in ipairs(shown) do
+        local cell = item.cell
+        cell.X = GRID_LEFT + COLUMN_WIDTH * item.col
+        cell.Y = GRID_TOP - GRID_SCROLL_TOP - item.y
+        cell:ClearAllPoints()
+        cell:SetPoint("TOPLEFT", cell.X, cell.Y)
+    end
+    for _, spot in pairs(page.RowSpots) do
+        if spot.cell.Matches then
+            spot.x, spot.y = spot.cell.X + spot.dx, spot.cell.Y + spot.dy
+        end
+    end
+    page.Grid:SetHeight((GRID_SCROLL_TOP - GRID_TOP) + math.max(contentHeight, ROW_HEIGHT))
+    if page.NoMatches then
+        page.NoMatches:SetShown(#shown == 0 and query ~= "")
+    end
+    return contentHeight
+end
+
+-- Shows the scroll bar only when the grid is taller than the window, keeping the scroll in range (or back at the top)
+local function FitScroll(page, toTop)
+    local scrollBar = page.Scroll.ScrollBar or _G[page.Scroll:GetName() .. "ScrollBar"]
+    -- The scroll frame follows a new size on the next frame
+    C_Timer.After(0, function()
+        local fits = page.Grid:GetHeight() <= page.Scroll:GetHeight() + 1
+        if scrollBar then
+            scrollBar:SetShown(not fits)
+        end
+        page.Scroll:SetVerticalScroll((fits or toTop) and 0 or
+                                          math.min(page.Scroll:GetVerticalScroll(),
+                page.Scroll:GetVerticalScrollRange()))
+    end)
+end
+
+function ScubaSounds:FilterCategoryPage(page, text)
+    local glow = page.Grid.Glow
+    if glow then
+        glow.Pulse:Stop()
+        glow:Hide()
+    end
+    ScubaSounds:PlaceCells(page, strlower(strtrim(text or "")))
+    FitScroll(page, true)
+end
+
+-- The search box at the top right of a sound tab, filtering its sounds as you type. Escape empties it
+function ScubaSounds:CreateSoundSearch(page)
+    local search = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+    search:SetSize(SEARCH_WIDTH, SEARCH_HEIGHT)
+    search:SetPoint("TOPRIGHT", -GRID_LEFT, SEARCH_Y)
+    search:SetAutoFocus(false)
+    search:SetFontObject("GameFontHighlightSmall")
+    search:SetMaxLetters(40)
+    search.IsScubaSoundsInput = true -- see ClearInputFocus
+    local hint = search:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    hint:SetPoint("LEFT", 1, 0)
+    hint:SetText("Search")
+    search:SetScript("OnTextChanged", function(self)
+        local text = self:GetText() or ""
+        hint:SetShown(text == "")
+        ScubaSounds:FilterCategoryPage(page, text)
+    end)
+    search:SetScript("OnEnterPressed", search.ClearFocus)
+    search:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    search:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Search this tab's sounds", 1, 1, 1)
+        GameTooltip:AddLine("By name, or by what plays them once discovered", NAME_COLOR[1], NAME_COLOR[2],
+            NAME_COLOR[3], true)
+        GameTooltip:Show()
+    end)
+    search:SetScript("OnLeave", GameTooltip_Hide)
+    page.Search = search
+
+    local none = page:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+    none:SetPoint("TOPLEFT", GRID_LEFT + 2, GRID_TOP - 4)
+    none:SetText("No sounds match")
+    none:Hide()
+    page.NoMatches = none
+end
+
+-- Empties a tab's search, showing all its sounds again
+function ScubaSounds:ClearSoundSearch(page)
+    if page.Search then
+        page.Search:SetText("")
+        ScubaSounds:FilterCategoryPage(page, "")
+    end
+end
+
 function ScubaSounds:CreateCategoryPage(frame, category)
     local page = CreateFrame("Frame", nil, frame)
     page:SetAllPoints()
@@ -549,15 +695,18 @@ function ScubaSounds:CreateCategoryPage(frame, category)
         table.insert(page.Checkboxes, bgCheckbox)
         table.insert(page.Labels, ScubaSounds:CreateLabel(page, bgCheckbox, "Play in battlegrounds"))
         if category.petToggle then
-            -- Over the third column
-            local petCheckbox = ScubaSounds:CreateCheckbox(page, GRID_LEFT + 2 * COLUMN_WIDTH, CATEGORY_TOGGLES_Y,
-                settings.petLevelUps, function(checked)
+            -- Right after the battlegrounds toggle, leaving the third column's end to the search box
+            local petCheckbox = ScubaSounds:CreateCheckbox(page, 0, CATEGORY_TOGGLES_Y, settings.petLevelUps,
+                function(checked)
                     settings.petLevelUps = checked
                 end)
+            petCheckbox:ClearAllPoints()
+            petCheckbox:SetPoint("LEFT", page.Labels[#page.Labels], "RIGHT", 16, 0)
             table.insert(page.Checkboxes, petCheckbox)
-            table.insert(page.Labels, ScubaSounds:CreateLabel(page, petCheckbox, "Play for pet level ups"))
+            table.insert(page.Labels, ScubaSounds:CreateLabel(page, petCheckbox, "Pet level ups"))
         end
     end
+    ScubaSounds:CreateSoundSearch(page)
 
     local separator = page:CreateTexture(nil, "ARTWORK")
     separator:SetColorTexture(0.35, 0.33, 0.27, 1)
@@ -580,16 +729,26 @@ function ScubaSounds:CreateCategoryPage(frame, category)
     grid.Checkboxes, grid.EditBoxes, grid.Labels, grid.Names = page.Checkboxes, page.EditBoxes, page.Labels, page.Names
     grid.RowSpots = page.RowSpots
 
-    local items, contentHeight, tabTrigger = ScubaSounds:LayoutCategory(category)
+    -- Each row or group is built in a cell of its own, so a search can hide it and move the rest up
+    local items, tabTrigger = ScubaSounds:CategoryItems(category)
     for _, item in ipairs(items) do
-        local x = GRID_LEFT + COLUMN_WIDTH * item.col
-        local y = GRID_TOP - GRID_SCROLL_TOP - item.y
+        local cell = CreateFrame("Frame", nil, grid)
+        cell:SetSize(COLUMN_WIDTH, item.height)
+        cell.Category = category
+        cell.Checkboxes, cell.EditBoxes, cell.Labels, cell.Names = page.Checkboxes, page.EditBoxes, page.Labels,
+            page.Names
+        cell.RowSpots = page.RowSpots
+        item.cell = cell
         if item.trigger then
-            ScubaSounds:CreateGroup(grid, item, x, y)
+            ScubaSounds:CreateGroup(cell, item, 0, 0)
         else
-            ScubaSounds:CreateSoundRow(grid, category, item.sounds[1], x, y, item.inGroup)
+            ScubaSounds:CreateSoundRow(cell, category, item.sounds[1], 0, 0, item.inGroup)
         end
     end
+    page.Items = items
+    page.Scroll = scroll
+    page.Grid = grid
+    local contentHeight = ScubaSounds:PlaceCells(page, "")
     if tabTrigger then
         -- Its chance follows the tab's toggle: "Play Level Ups sounds at [100]%"
         local at = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -600,7 +759,6 @@ function ScubaSounds:CreateCategoryPage(frame, category)
         chance:ClearAllPoints()
         chance:SetPoint("LEFT", at, "RIGHT", 8, 0) -- the box's art starts a few pixels in
     end
-    grid:SetHeight((GRID_SCROLL_TOP - GRID_TOP) + math.max(contentHeight, ROW_HEIGHT))
     -- The scroll bar over column 3's right end, rather than the template's spot outside the grid (past the border)
     local scrollBar = scroll.ScrollBar or _G[scroll:GetName() .. "ScrollBar"]
     if scrollBar then
@@ -611,8 +769,6 @@ function ScubaSounds:CreateCategoryPage(frame, category)
         -- Above the rows and group boxes it covers
         scrollBar:SetFrameLevel(grid:GetFrameLevel() + 10)
     end
-    page.Scroll = scroll
-    page.Grid = grid
     if not category.unused then
         ScubaSounds:RefreshCategoryPage(page)
         -- Secrets found since the window was last open turn gold
@@ -631,16 +787,7 @@ function ScubaSounds:ApplyVisibleRows()
     ScubaSoundsOptionsFrame:SetSize(OPTIONS_WIDTH, -GRID_SCROLL_TOP + gridHeight + GRID_BOTTOM_INSET)
     for _, page in ipairs(ScubaSounds.UI.Pages) do
         if page.Scroll then
-            local scrollBar = page.Scroll.ScrollBar or _G[page.Scroll:GetName() .. "ScrollBar"]
-            -- The scroll frame follows the window's new size on the next frame
-            C_Timer.After(0, function()
-                local fits = page.Grid:GetHeight() <= page.Scroll:GetHeight() + 1
-                if scrollBar then
-                    scrollBar:SetShown(not fits)
-                end
-                page.Scroll:SetVerticalScroll(fits and 0 or math.min(page.Scroll:GetVerticalScroll(),
-                    page.Scroll:GetVerticalScrollRange()))
-            end)
+            FitScroll(page)
         end
     end
 end
@@ -783,6 +930,10 @@ function ScubaSounds:HighlightSound(page, sound)
     local spot = page and page.RowSpots and page.RowSpots[sound]
     if not spot or not page.Grid then
         return
+    end
+    -- A search hiding it is emptied first
+    if not spot.cell.Matches then
+        ScubaSounds:ClearSoundSearch(page)
     end
     local grid = page.Grid
     local glow = grid.Glow

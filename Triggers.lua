@@ -140,14 +140,6 @@ for _, trueName in ipairs(deathNames) do
     })
 end
 
-AddTrigger("DeviceRotation", "PlayerDeaths", "VGhpcyB3ZWVrJ3MgcGljayBvZiBLYWVtbyBvciBTdGF2aXMgZGllcw==", {"Keyboard"}, {
-    on = "PlayerDied",
-    when = function(death)
-        local rotation = Data.DeviceDeathSoundRotation
-        return not death.isFeigning and death.trueName == rotation[ScubaSounds:GetWeekIndex(rotation)]
-    end
-})
-
 -- =================================================================
 -- Triggers: Other Deaths
 -- =================================================================

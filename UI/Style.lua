@@ -31,6 +31,10 @@ local GRID_TOP = -53
 local GRID_SCROLL_TOP = -52 -- sound grids scroll from just under the separator
 local CATEGORY_TOGGLES_Y = -25 -- the "Play ... sounds" / "Play in battlegrounds" checkboxes
 local CATEGORY_SEPARATOR_Y = -51 -- as far below the toggles' art as the first row's art is below it
+-- A sound tab's search box: at the right end of the toggles' line, centred on them, its right edge on the separator's
+local SEARCH_WIDTH = 120
+local SEARCH_HEIGHT = 20
+local SEARCH_Y = CATEGORY_TOGGLES_Y + CHECKBOX_Y - (CHECKBOX_SIZE - SEARCH_HEIGHT) / 2
 -- A "Picks 1 of X" group: a short header line, then its rows, inside a box with a little room around it
 -- The box reaches GROUP_INSET left of the checkbox column, so its rows' checkboxes line up with ungrouped ones
 local GROUP_INSET = 8
@@ -140,6 +144,9 @@ Style.GRID_TOP = GRID_TOP
 Style.GRID_SCROLL_TOP = GRID_SCROLL_TOP
 Style.CATEGORY_TOGGLES_Y = CATEGORY_TOGGLES_Y
 Style.CATEGORY_SEPARATOR_Y = CATEGORY_SEPARATOR_Y
+Style.SEARCH_WIDTH = SEARCH_WIDTH
+Style.SEARCH_HEIGHT = SEARCH_HEIGHT
+Style.SEARCH_Y = SEARCH_Y
 Style.GROUP_INSET = GROUP_INSET
 Style.GROUP_HEADER_TOP = GROUP_HEADER_TOP
 Style.GROUP_HEADER_HEIGHT = GROUP_HEADER_HEIGHT

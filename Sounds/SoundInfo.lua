@@ -487,6 +487,13 @@ ScubaSounds.Audio.SoundInfo = {
         timeout = 1,
         credit = "Beaten"
     },
+    ["IsNoMore"] = {
+        extension = "ogg",
+        duration = 4,
+        canOverlapSelf = false,
+        timeout = 1,
+        credit = "Pma"
+    },
     ["IWasChosen"] = {
         extension = "wav",
         duration = 1,
