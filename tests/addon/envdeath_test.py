@@ -77,6 +77,7 @@ local function ownDeath(label, opts)
   advance(3)
   table.insert(out, "   DIED env=" .. tostring(sentDied and sentDied.env))
   S.State.LastFallingAt = nil
+  S.State.LastPlayerDeathAt = nil -- each death here is a separate one
   return sentDied
 end
 -- A guildmate who sees Bobmoney die nearby, with his DIED message

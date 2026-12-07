@@ -1,6 +1,20 @@
 our big item (ticked): heard nothing, sent a guild message
 a guildmate's big item (ticked): heard HelloThere, sent nothing
 our womp womp item (ticked): heard Downer, sent nothing
+sent: LEGENDARYRECEIVED:Me-X:!cff1eff00!Hitem:13468::::::::60:::::!h[Item 13468]!h!rx4
+a guildmate prints: Mate-X received item: !cff1eff00!Hitem:13468::::::::60:::::!h[Item 13468]!h!rx4
+sent: LEGENDARYRECEIVED:Me-X:!cff1eff00!Hitem:13468::::::::60:::::!h[Item 13468]!h!r
+a guildmate prints: Mate-X received item: !cff1eff00!Hitem:13468::::::::60:::::!h[Item 13468]!h!r
+sent: LEGENDARYRECEIVED:Me-X:!cff1eff00!Hitem:13468::::::::60:::::!h[Item 13468]!h!r
+a guildmate prints: Mate-X received item: !cff1eff00!Hitem:13468::::::::60:::::!h[Item 13468]!h!r
+at the mailbox, looted: nothing
+at the mailbox, received: nothing
+a vendor closed, still at the mailbox: nothing
+mailbox closed, mined one: sent
+mailbox closed without a close event, mined one: sent
+trading: nothing
+half a second after the trade closed: nothing
+received a stack (no period): sent
 our big item (unticked): heard nothing, sent nothing
 a guildmate's big item (unticked): heard nothing, sent nothing
 our womp womp item (unticked): heard nothing, sent nothing

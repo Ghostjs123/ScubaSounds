@@ -254,9 +254,13 @@ function ScubaSounds:TestStatsReplies(target)
 end
 
 -- Whether a far-away guildmate's death plays: any of them with the guild deaths option on, or with the live raid
--- deaths option, only those inside one of the guild's raids right now
-local function PlaysFarDeath(playerName)
+-- deaths option, only those inside one of the guild's raids right now. A battleground death (itype=pvp) plays only for
+-- those in the battleground with them, which puts them in our group
+local function PlaysFarDeath(playerName, instanceType)
     local options = ScubaSounds_Options
+    if instanceType == "pvp" and not ScubaSounds:IsPlayerInGroup(playerName) then
+        return false
+    end
     return options[ScubaSounds_GuildDeaths] or
                (options[ScubaSounds_LiveRaidDeaths] and ScubaSounds.Raids ~= nil and
                    ScubaSounds.Raids:IsInsideLiveRaid(playerName))
@@ -278,17 +282,24 @@ ScubaSounds.GuildEvents[ScubaSounds_DiedCommand] = function(self, playerName, fi
     if environment == "lava" or environment == "fall" then
         ScubaSounds:NoteEnvironmentalDeath(playerName, environment)
     end
-    if not PlaysFarDeath(playerName) then
+    local instanceType = fields.itype and tostring(fields.itype)
+    if not PlaysFarDeath(playerName, instanceType) then
         return
     end
     local heardAt = GetTime()
+    local key = strlower(playerName)
+    local lastHeard = ScubaSounds.State.GuildDeathsHeard[key]
+    ScubaSounds.State.GuildDeathsHeard[key] = heardAt
+    if lastHeard and heardAt - lastHeard <= data.DeathRepeatWindow then
+        return
+    end
     C_Timer.After(data.GuildDeathWait, function()
         local seenAt = ScubaSounds.State.LocalDeaths[strlower(playerName)]
         if seenAt and math.abs(seenAt - heardAt) <= data.GuildDeathDuplicateWindow then
             return
         end
         ScubaSounds:TakeEnvironmentalDeath(playerName) -- not used for deaths far away
-        if not PlaysFarDeath(playerName) then
+        if not PlaysFarDeath(playerName, instanceType) then
             return
         end
         ScubaSounds:FireDeath({

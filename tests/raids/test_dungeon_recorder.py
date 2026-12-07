@@ -137,6 +137,59 @@ def a_roll_win_is_marked_need_or_greed():
           loot)
 
 
+FOREVER_ROLL_STRINGS = r"""
+LOOT_ROLL_ROLLED_NEED = [[|HlootHistory:%d|h[Loot]|h: Need Roll - %d for %s by %s]]
+LOOT_ROLL_ROLLED_GREED = [[|HlootHistory:%d|h[Loot]|h: Greed Roll - %d for %s by %s]]
+LOOT_ROLL_NEED = [[|HlootHistory:%d|h[Loot]|h: %s has selected Need for: %s]]
+LOOT_ROLL_GREED = [[|HlootHistory:%d|h[Loot]|h: %s has selected Greed for: %s]]
+LOOT_ROLL_NEED_SELF = [[|HlootHistory:%d|h[Loot]|h: You have selected Need for: %s]]
+LOOT_ROLL_GREED_SELF = [[|HlootHistory:%d|h[Loot]|h: You have selected Greed for: %s]]
+LOOT_ROLL_WON_NO_SPAM_NEED = [[|HlootHistory:%1$d|h[Loot]|h: %2$s (Need - %3$d) Won: %4$s]]
+LOOT_ROLL_WON_NO_SPAM_GREED = [[|HlootHistory:%1$d|h[Loot]|h: %2$s (Greed - %3$d) Won: %4$s]]
+LOOT_ROLL_YOU_WON_NO_SPAM_NEED = [[|HlootHistory:%1$d|h[Loot]|h: You (Need - %2$d) Won: %3$s]]
+LOOT_ROLL_YOU_WON_NO_SPAM_GREED = [[|HlootHistory:%1$d|h[Loot]|h: You (Greed - %2$d) Won: %3$s]]
+ScubaSounds.LootRolls.BuildPatterns()
+"""
+
+
+@test
+def newer_client_roll_lines_are_read():
+    """Forever's loot strings: a loot history link in front, numbered placeholders, linked player names and the
+    compact won lines. Each kind of line gives the winner's Need or Greed"""
+    buff = new_client("Buff Check")
+    buff.run(FOREVER_ROLL_STRINGS)
+    items = [HELM + i for i in range(5)]
+    buff.run("; ".join("QUALITY[%d] = 3" % i for i in items))
+    buff.enter()
+    buff.target()
+    buff.kill()
+    pump([buff], 8)
+
+    def player(name):
+        return "|Hplayer:%s|h[%s]|h" % (name, name)
+    lines = [
+        ("|HlootHistory:1|h[Loot]|h: Need Roll - 54 for %s by %s" % (link(items[0]), player("Robot Shark")),
+         "Robot Shark", items[0]),
+        ("|HlootHistory:2|h[Loot]|h: %s has selected Greed for: %s" % (player("Taco Lips"), link(items[1])),
+         "Taco Lips", items[1]),
+        ("|HlootHistory:3|h[Loot]|h: %s (Need - 77) Won: %s" % (player("Bear Mon"), link(items[2])),
+         "Bear Mon", items[2]),
+        ("|HlootHistory:4|h[Loot]|h: You have selected Need for: %s" % link(items[3]), None, items[3]),
+        ("|HlootHistory:5|h[Loot]|h: You (Greed - 12) Won: %s" % link(items[4]), None, items[4]),
+    ]
+    for line, name, item in lines:
+        buff.loot_line(line)
+        if name:
+            buff.loot_line("%s receives loot: %s." % (name, link(item)))
+        else:
+            buff.loot_line("You receive loot: %s." % link(item))
+    pump([buff], 12)
+    rolls = {(e[2]["p"], e[2]["i"]): e[2].get("n") for e in buff.dungeon_entries("dloot")}
+    check(rolls == {("Robot Shark", items[0]): "need", ("Taco Lips", items[1]): "greed",
+                    ("Bear Mon", items[2]): "need", ("Buff Check", items[3]): "need",
+                    ("Buff Check", items[4]): "greed"}, rolls)
+
+
 @test
 def going_in_is_written_once_for_the_group():
     """Two of the group have the addon: one entered entry between them, with the copy once a mob is seen. Going back

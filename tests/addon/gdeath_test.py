@@ -33,6 +33,16 @@ step("seen here too", function()
   out[#out] = nil
   died(S, guildmate, {t = server})
 end)
+-- Battleground deaths: only for those in the battleground with them (their group)
+local grouped = false
+S.IsPlayerInGroup = function() return grouped end
+ScubaSounds_Options[ScubaSounds_GuildDeaths] = true
+now = 150
+step("in a battleground, we're not", function() died(S, guildmate, {t = server, itype = "pvp"}) end)
+grouped = true
+now = 170
+step("in a battleground with us", function() died(S, guildmate, {t = server, itype = "pvp"}) end)
+grouped = false
 ScubaSounds_Options[ScubaSounds_GuildDeaths] = false
 now = 200
 step("option off", function() died(S, guildmate, {t = server}) end)
@@ -42,11 +52,25 @@ S.Raids.IsInsideLiveRaid = function(_, n) return inside[n] == true end
 ScubaSounds_Options[ScubaSounds_LiveRaidDeaths] = true
 now = 300
 step("live raid option, inside a guild raid", function() died(S, guildmate, {t = server}) end)
+step("same death sent twice (PLAYER_DEAD fired twice)", function() died(S, guildmate, {t = server}) end)
+now = 311
+step("their next death", function() died(S, guildmate, {t = server}) end)
 now = 400
 step("live raid option, not inside one", function() died(S, "Bear Mon-X", {t = server}) end)
 ScubaSounds_Options[ScubaSounds_LiveRaidDeaths] = false
 now = 500
 step("both options off, inside a guild raid", function() died(S, guildmate, {t = server}) end)
+-- Our own death: PLAYER_DEAD firing twice sends one DIED
+local sends = 0
+S.BroadcastDeath = function() sends = sends + 1 end
+now = 600
+S:HandlePlayerDeath()
+now = 600.5
+S:HandlePlayerDeath()
+table.insert(out, "PLAYER_DEAD twice: DIED sent " .. sends .. " time(s)")
+now = 620
+S:HandlePlayerDeath()
+table.insert(out, "next death: DIED sent " .. sends .. " time(s)")
 return table.concat(out, "\n")
 ''')
 print(res)

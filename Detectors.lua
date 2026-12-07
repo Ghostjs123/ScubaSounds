@@ -206,6 +206,12 @@ end
 
 -- Noted for when the death plays (see FireDeath), and sent in our DIED message so the group knows too
 function ScubaSounds:HandlePlayerDeath()
+    local state = ScubaSounds.State
+    local repeated = state.LastPlayerDeathAt and GetTime() - state.LastPlayerDeathAt <= ScubaSounds.Data.DeathRepeatWindow
+    state.LastPlayerDeathAt = GetTime()
+    if repeated then
+        return
+    end
     local lastDamage = ScubaSounds.State.LastPlayerDamage
     ScubaSounds.State.LastPlayerDamage = nil
     local kind = ScubaSounds:EnvironmentalDeathKind(lastDamage)
@@ -1063,8 +1069,7 @@ function ScubaSounds:HandleLoot(lootMessage)
         return
     end
     -- Trades and the mailbox move items without getting new ones; guard them in case they print a loot message
-    local state = ScubaSounds.State
-    if state.TradeOrMailOpen or GetTime() - state.TradeOrMailClosedAt < ScubaSounds.Data.TradeOrMailLootGuard then
+    if ScubaSounds:IsTradeOrMailOpen() then
         return
     end
     local itemLink = lootMessage:match("|c.-|Hitem:.-|h|r")
@@ -1082,8 +1087,13 @@ function ScubaSounds:HandleLoot(lootMessage)
     if (isLegendary or isBig) and not ScubaSounds:IsItemLinkEnchanted(itemLink) then
         -- Guildmates would hear it with nothing in chat to explain it, so it stays quiet with guild messages off
         if IsInGuild() and ScubaSounds_Options[ScubaSounds_SendGuildMessages] then
+            -- Several at once ("You receive loot: [Essence of Water]x4."): the count goes after the link, as the game
+            -- shows it, and guildmates print it as is
+            local linkEnd = select(2, lootMessage:find(itemLink, 1, true))
+            local count = tonumber(lootMessage:sub(linkEnd + 1):match("^x(%d+)"))
+            local received = (count and count > 1) and (itemLink .. "x" .. count) or itemLink
             ScubaSounds:SendGuildMessage(ScubaSounds_LegendaryReceivedCommand .. ":" .. ScubaSounds:FullName("player") ..
-                                             ":" .. itemLink, nil, "ALERT")
+                                             ":" .. received, nil, "ALERT")
         end
         return
     end
@@ -1092,9 +1102,34 @@ function ScubaSounds:HandleLoot(lootMessage)
     })
 end
 
+-- A trade or the mailbox open, or closed within TradeOrMailLootGuard. The mailbox's close event can go missing (Forever
+-- never fires MAIL_CLOSED), so where the game can say whether it's still open, it's asked
+function ScubaSounds:IsTradeOrMailOpen()
+    local state = ScubaSounds.State
+    if state.TradeOpen or GetTime() - state.TradeOrMailClosedAt < ScubaSounds.Data.TradeOrMailLootGuard then
+        return true
+    end
+    if not state.MailOpen then
+        return false
+    end
+    local manager, types = C_PlayerInteractionManager, Enum and Enum.PlayerInteractionType
+    if manager and manager.IsInteractingWithNpcOfType and types and types.MailInfo then
+        local ok, interacting = pcall(manager.IsInteractingWithNpcOfType, types.MailInfo)
+        if ok and not issecretvalue(interacting) and not interacting then
+            state.MailOpen = false
+            return false
+        end
+    end
+    return true
+end
+
 function ScubaSounds:IsOwnLootMessage(message)
-    for _, pattern in ipairs(ScubaSounds.Data.OwnLootPatterns) do
-        if message:find(pattern) then
+    return ScubaSounds:MatchesAny(message, ScubaSounds.Data.OwnLootPatterns)
+end
+
+function ScubaSounds:MatchesAny(text, patterns)
+    for _, pattern in ipairs(patterns) do
+        if text:find(pattern) then
             return true
         end
     end

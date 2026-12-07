@@ -1130,6 +1130,13 @@ ScubaSounds.Audio.SoundInfo = {
         timeout = 1,
         credit = "Shib"
     },
+    ["Women"] = {
+        extension = "ogg",
+        duration = 5,
+        canOverlapSelf = false,
+        timeout = 1,
+        credit = "Shib"
+    },
     ["Wululu"] = {
         extension = "ogg",
         duration = 2,

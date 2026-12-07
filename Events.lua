@@ -87,7 +87,7 @@ end)
 -- =================================================================
 
 function ScubaSounds.Events:TRADE_SHOW()
-    ScubaSounds.State.TradeOrMailOpen = true
+    ScubaSounds.State.TradeOpen = true
     ScubaSounds.State.TradePartnerName = ScubaSounds:FullName("NPC")
     local partner = ScubaSounds.State.TradePartnerName
     if partner and ScubaSounds:GetTruePlayerName(partner) == ScubaSounds.Data.TrueNames.Nigel then
@@ -117,20 +117,31 @@ end
 function ScubaSounds.Events:TRADE_CLOSED()
     ScubaSounds.State.IsTradingWithNigel = false
     ScubaSounds.State.TradePartnerName = nil
-    ScubaSounds:CloseTradeOrMail()
+    ScubaSounds.State.TradeOpen = false
+    ScubaSounds.State.TradeOrMailClosedAt = GetTime()
 end
 
 function ScubaSounds.Events:MAIL_SHOW()
-    ScubaSounds.State.TradeOrMailOpen = true
+    ScubaSounds.State.MailOpen = true
 end
 
 function ScubaSounds.Events:MAIL_CLOSED()
-    ScubaSounds:CloseTradeOrMail()
+    ScubaSounds:CloseMail()
 end
 
-function ScubaSounds:CloseTradeOrMail()
-    ScubaSounds.State.TradeOrMailOpen = false
-    ScubaSounds.State.TradeOrMailClosedAt = GetTime()
+-- Newer clients (Forever) never fire MAIL_CLOSED; closing the mailbox ends its interaction instead
+function ScubaSounds.Events:PLAYER_INTERACTION_MANAGER_FRAME_HIDE(interactionType)
+    local types = Enum and Enum.PlayerInteractionType
+    if issecretvalue(interactionType) or not types or interactionType == types.MailInfo then
+        ScubaSounds:CloseMail()
+    end
+end
+
+function ScubaSounds:CloseMail()
+    if ScubaSounds.State.MailOpen then
+        ScubaSounds.State.MailOpen = false
+        ScubaSounds.State.TradeOrMailClosedAt = GetTime()
+    end
 end
 
 function ScubaSounds.Events:ADDON_LOADED(addonName)

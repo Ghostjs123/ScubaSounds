@@ -31,11 +31,15 @@ local function FormatToPattern(format, capture)
 end
 ScubaSounds.FormatToPattern = FormatToPattern
 
--- The player's own loot chat lines: looted, received (vendors, quest rewards) and created, single and stacks
+-- The player's own loot chat lines: looted, received (vendors, quest rewards) and created, single and stacks. The
+-- closing period is optional: Forever leaves it off some ("You receive item: [Solid Shot]x200")
+local function LootPattern(format)
+    return (FormatToPattern(format):gsub("%%%.%$$", "%%.?$"))
+end
 ScubaSounds.Data.OwnLootPatterns = {}
 for _, format in ipairs({LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE, LOOT_ITEM_PUSHED_SELF, LOOT_ITEM_PUSHED_SELF_MULTIPLE,
                          LOOT_ITEM_CREATED_SELF, LOOT_ITEM_CREATED_SELF_MULTIPLE}) do
-    table.insert(ScubaSounds.Data.OwnLootPatterns, FormatToPattern(format))
+    table.insert(ScubaSounds.Data.OwnLootPatterns, LootPattern(format))
 end
 ScubaSounds.Data.TradeOrMailLootGuard = 1 -- seconds after a trade or the mailbox closes that loot lines are ignored
 ScubaSounds.Data.LegendaryQuality = 5 -- Enum.ItemQuality.Legendary
@@ -564,6 +568,9 @@ ScubaSounds.Data.StatsRequestDelay = 10 -- seconds after logging in, once the gu
 ScubaSounds.Data.GuildDeathMaxAge = 15 -- seconds
 ScubaSounds.Data.GuildDeathWait = 1.5 -- seconds
 ScubaSounds.Data.GuildDeathDuplicateWindow = 20 -- seconds
+-- PLAYER_DEAD can fire twice for one death, so a second one this soon after is the same death: not sent again, and a
+-- second DIED from the same guildmate this soon (from clients sending both) doesn't play again
+ScubaSounds.Data.DeathRepeatWindow = 10 -- seconds
 -- Death sounds for deaths seen here wait LocalDeathWait seconds for the dying player's DIED message, which says
 -- whether lava or a fall killed them
 ScubaSounds.Data.LocalDeathWait = 1 -- seconds
@@ -685,7 +692,8 @@ ScubaSounds.Data.WowEvents = {"ADDON_LOADED", "PLAYER_DEAD", "ENCOUNTER_START", 
                               "GROUP_ROSTER_UPDATE", "PLAYER_UNGHOST", "UNIT_HEALTH", "PLAYER_GUILD_UPDATE",
                               "UI_INFO_MESSAGE", "CHAT_MSG_COMBAT_XP_GAIN",
                               "CHAT_MSG_COMBAT_FACTION_CHANGE", "UPDATE_FACTION", "CHAT_MSG_MONSTER_EMOTE",
-                              "START_LOOT_ROLL", "CHAT_MSG_WHISPER", "UPDATE_SHAPESHIFT_FORM"}
+                              "START_LOOT_ROLL", "CHAT_MSG_WHISPER", "UPDATE_SHAPESHIFT_FORM",
+                              "PLAYER_INTERACTION_MANAGER_FRAME_HIDE"}
 -- Unit tokens for you and your group, so the frequent unit events can skip everything else with one lookup
 ScubaSounds.Data.GroupUnitTokens = {
     player = true
@@ -722,6 +730,8 @@ ScubaSounds.State.EverySoundPlaying = {} -- "Play every sound": sound -> GetTime
 ScubaSounds.State.LastFirstCastAt = {} -- first-cast kind -> GetTime() it last counted (see FirstCastRepeatWindow)
 ScubaSounds.State.SyncedDiscoveries = {} -- guildmate who logged in -> discoveries new to us from their push
 ScubaSounds.State.LocalDeaths = {} -- lowercased full name -> GetTime() of the last death seen here (UNIT_DIED)
+ScubaSounds.State.GuildDeathsHeard = {} -- lowercased full name -> GetTime() of their last DIED message that could play
+ScubaSounds.State.LastPlayerDeathAt = nil -- GetTime() of our last PLAYER_DEAD
 ScubaSounds.State.AddonWhisperTargets = {} -- lowercased whisper target -> GetTime() we last whispered an addon message
 ScubaSounds.State.OfflineWhisperTargets = {} -- lowercased whisper target -> GetTime() the game said they're offline
 -- lowercased full name -> {kind = "lava" or "fall", at}: what killed them, from our own death or their DIED message
@@ -750,7 +760,8 @@ ScubaSounds.State.LastOwnDismountAction = 0 -- GetTime() of a /dismount, cancell
 ScubaSounds.State.HasShirt = nil -- unknown until entering the world
 ScubaSounds.State.LastWandLink = nil
 ScubaSounds.State.RangedChangeCount = 0
-ScubaSounds.State.TradeOrMailOpen = false
+ScubaSounds.State.TradeOpen = false
+ScubaSounds.State.MailOpen = false
 ScubaSounds.State.TradeOrMailClosedAt = 0
 ScubaSounds.State.MurlocCheckPending = false -- a kill in combat that might have been a murloc
 ScubaSounds.State.TriggerCooldowns = {} -- trigger ID -> GetTime() it can play again (short cooldowns only)
