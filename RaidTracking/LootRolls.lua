@@ -30,8 +30,8 @@ local function Escape(text)
 end
 
 -- A loot string as a pattern capturing every placeholder ("%s", "%d", "%2$s"), without the loot history link. The
--- captures are told apart by what they hold (see Captures), so numbered placeholders' order doesn't matter
-local function RollPattern(format)
+-- captures are told apart by what they hold (see LootRolls.Captures), so numbered placeholders' order doesn't matter
+function LootRolls.Pattern(format)
     if type(format) ~= "string" then
         return nil
     end
@@ -57,7 +57,7 @@ local patterns -- {pattern, roll type, self}
 function LootRolls.BuildPatterns()
     patterns = {}
     for _, line in ipairs(LINES) do
-        local pattern = RollPattern(_G[line[1]])
+        local pattern = LootRolls.Pattern(_G[line[1]])
         if pattern then
             table.insert(patterns, {pattern, line[2], line[3]})
         end
@@ -65,14 +65,19 @@ function LootRolls.BuildPatterns()
 end
 LootRolls.BuildPatterns()
 
+-- A loot line without its loot history link
+function LootRolls.Strip(text)
+    return (text:gsub(LOOT_HISTORY_LINK, ""))
+end
+
 -- A player link or colored name as plain text
 local function PlainName(text)
     return (text:gsub("|Hplayer:[^|]*|h%[?([^%]|]*)%]?|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", "")
         :gsub("|r", ""))
 end
 
--- The item link and the roller's name among a line's captures (the rest are roll numbers)
-local function Captures(...)
+-- The item link and the player's name among a line's captures (the rest are numbers)
+function LootRolls.Captures(...)
     local link, name
     for i = 1, select("#", ...) do
         local value = select(i, ...)
@@ -113,11 +118,11 @@ function LootRolls.Note(text)
     if issecretvalue(text) or type(text) ~= "string" then
         return
     end
-    text = text:gsub(LOOT_HISTORY_LINK, "")
+    text = LootRolls.Strip(text)
     for _, line in ipairs(patterns) do
         local captures = {text:match(line[1])}
         if #captures > 0 then
-            local link, name = Captures(unpack(captures))
+            local link, name = LootRolls.Captures(unpack(captures))
             local itemId = link and tonumber(link:match("item:(%d+)"))
             if itemId then
                 local key = RollerKey(not line[3] and name or nil)

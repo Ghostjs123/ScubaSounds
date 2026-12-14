@@ -243,6 +243,65 @@ def copies_of_a_drop_merge_and_fill_in_what_was_missing():
 
 
 @test
+def roll_drops_from_several_clients_and_the_master_looters_window_are_one_drop():
+    """Group loot: each client numbers the rolls its own way (r36 here, r1 there). Switching to master loot while
+    they're up shows the same items in the master looter's window."""
+    log = Log()
+    kill(log, "Kay Mon", T0, "Lucifron", 663)
+    for author, first in (("Kay Mon", 36), ("Bear Mon", 1), ("Scuba Fish", 8)):
+        drop(log, author, T0 + 1, "r%d:%d" % (first, SULF), SULF)
+        drop(log, author, T0 + 1, "r%d:%d" % (first + 1, TALIS), TALIS)
+    drop(log, "Loot Bank", T0 + 37, "mabc:%d:1" % SULF, SULF)
+    drop(log, "Loot Bank", T0 + 37, "mabc:%d:1" % TALIS, TALIS)
+    recv(log, "Bear Mon", T0 + 45, SULF, "roll", n="need")
+    drops = log.lockout(L1).drops
+    check(len(drops) == 2, "%d drops" % len(drops))
+    check(log.status(L1, "r36:%d" % SULF) == "won:bear mon", log.status(L1, "r36:%d" % SULF))
+    check(log.status(L1, "r37:%d" % TALIS) is None, log.status(L1, "r37:%d" % TALIS))
+
+
+@test
+def two_copies_seen_by_every_client_stay_two():
+    log = Log()
+    kill(log, "Kay Mon", T0, "Lucifron", 663)
+    for author, first in (("Kay Mon", 36), ("Bear Mon", 1)):
+        drop(log, author, T0 + 1, "r%d:%d" % (first, SULF), SULF)
+        drop(log, author, T0 + 1, "r%d:%d" % (first + 1, SULF), SULF)
+    check(len(log.lockout(L1).drops) == 2, "%d drops" % len(log.lockout(L1).drops))
+
+
+@test
+def the_same_item_later_is_another_drop():
+    log = Log()
+    kill(log, "Kay Mon", T0, "Lucifron", 663)
+    drop(log, "Kay Mon", T0 + 1, "r1:%d" % SULF, SULF)
+    drop(log, "Bear Mon", T0 + 30 * MINUTE, "r9:%d" % SULF, SULF)
+    check(len(log.lockout(L1).drops) == 2, "%d drops" % len(log.lockout(L1).drops))
+
+
+@test
+def a_slot_handed_out_again_goes_to_the_last_one_given_it():
+    """The master looter's first try didn't go through (a full bag, say), so they gave it to someone else."""
+    log = Log()
+    kill(log, "Kay Mon", T0, "Lucifron", 663)
+    drop(log, "Loot Bank", T0 + 30, "mabc:1", SULF)
+    recv(log, "Loot Bank", T0 + 50, SULF, "ml", x="mabc:1", p="Bear Mon")
+    recv(log, "Loot Bank", T0 + 110, SULF, "ml", x="mabc:1", p="Bear Mon")
+    recv(log, "Loot Bank", T0 + 120, SULF, "ml", x="mabc:1", p="Scuba Fish")
+    check(log.status(L1, "mabc:1") == "won:scuba fish", log.status(L1, "mabc:1"))
+
+
+@test
+def a_number_for_a_name_is_ignored():
+    """An older client read a Forever won line's loot history ID as the winner's name."""
+    log = Log()
+    kill(log, "Kay Mon", T0, "Lucifron", 663)
+    drop(log, "Kay Mon", T0 + 30, "r1:1", SULF)
+    recv(log, "Kay Mon", T0 + 60, SULF, "roll", p="54258689")
+    check(log.status(L1, "r1:1") is None, log.status(L1, "r1:1"))
+
+
+@test
 def the_guess_is_the_last_kill_before_the_drop_else_trash():
     log = Log()
     drop(log, "Bear Mon", T0 - 60, "r1:1", SULF)
@@ -382,14 +441,47 @@ def a_first_person_receipt_beats_an_observer_for_the_last_copy():
 
 
 @test
-def a_receipt_with_no_drop_yet_waits_for_it():
+def a_receipt_with_no_drop_yet_is_one_until_the_drop_arrives():
     log = Log()
     kill(log, "Kay Mon", T0, "Lucifron", 663)
     recv(log, "Bear Mon", T0 + 60, SULF, "roll")
-    check(len(log.lockout(L1).drops) == 0, "a receipt made a drop")
+    drops = log.lockout(L1).drops
+    check(len(drops) == 1 and drops[1].implied and drops[1].boss == "Lucifron", "the receipt as a drop")
     # The master looter's drop entry syncs in later, stamped a little after the receipt
     drop(log, "Kay Mon", T0 + 70, "m:abc:1", SULF, written=T0 + DAY)
+    check(len(log.lockout(L1).drops) == 1, "%d drops" % len(log.lockout(L1).drops))
     check(log.status(L1, "m:abc:1") == "won:bear mon", log.status(L1, "m:abc:1"))
+
+
+@test
+def master_loot_without_the_addon_shows_what_observers_saw():
+    """The master looter has no addon: no drops are written, only guildmates' receipts. Each item received is a
+    drop, once however many guildmates saw it, under the boss killed before it."""
+    log = Log()
+    kill(log, "Kay Mon", T0, "Lucifron", 663)
+    for author in ("Kay Mon", "Bear Mon", "Scuba Fish"):
+        recv(log, author, T0 + 40, SULF, "ml", p="Pug Looter")
+        recv(log, author, T0 + 41, TALIS, "ml", p="Pug Looter")
+    kill(log, "Kay Mon", T0 + HOUR, "Garr", 666)
+    recv(log, "Bear Mon", T0 + HOUR + 30, SULF, "ml", p="Pug Looter")
+    drops = log.lockout(L1).drops
+    check([(d.item, d.boss) for d in drops.values()] == [(SULF, "Lucifron"), (TALIS, "Lucifron"), (SULF, "Garr")],
+          [(d.item, d.boss) for d in drops.values()])
+    key = drops[1].key
+    check(log.status(L1, key) == "won:pug looter", log.status(L1, key))
+    # An officer can delete one like any drop
+    log.write("Officer Guy", "del", T0 + 2 * HOUR, l=L1, x=key)
+    check(len(log.lockout(L1).drops) == 2, "%d drops" % len(log.lockout(L1).drops))
+
+
+@test
+def a_misread_receipt_beside_a_recorded_drop_makes_no_drop():
+    log = Log()
+    kill(log, "Kay Mon", T0, "Lucifron", 663)
+    drop(log, "Kay Mon", T0 + 30, "r1:1", SULF)
+    recv(log, "Bear Mon", T0 + 60, SULF, "roll")
+    recv(log, "Kay Mon", T0 + 62, SULF, "roll", p="Wrong Name")
+    check(len(log.lockout(L1).drops) == 1, "%d drops" % len(log.lockout(L1).drops))
 
 
 @test

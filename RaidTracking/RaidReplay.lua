@@ -3,9 +3,10 @@
 -- replays the same entries in the same order (event time, then ID), so they all reach the same state.
 -- Passes:
 --   1. Collect: each entry goes to its lockout (an entry written before the first kill finds it through its author's
---      bind entry). Copies of the same kill or drop merge.
+--      bind entry). Copies of the same kill or drop merge: a drop's by its key, or by item and time from different
+--      clients or ways of recording it (a roll, the master looter's window).
 --   2. Per lockout: loot role timelines, presence spans, and matching receipts to drops (by drop key first, then the
---      recipients' own receipts, then observers').
+--      recipients' own receipts, then observers'). A receipt left with no drop is a drop of its own.
 --   3. Outcomes: each drop's first recipient, then every later step and correction in time order.
 --   4. Attendance and who saw each drop.
 -- No WoW calls, so this runs the same in tests
@@ -20,6 +21,9 @@ local BIND_WINDOW = 12 * 3600 -- a bind claims its author's entries without a lo
 local MAX_OPEN_SPAN = 8 * 3600 -- a presence span never closed (a crash) ends this long after it opened, at most
 local SAME_RECEIPT = 120 -- seconds: receipts of one item by one person this close together are the same receipt
 local DROP_SLACK = 60 -- seconds a receipt may be stamped before the drop it's for
+-- Seconds apart that copies of an item's drop from different clients are one drop: each client numbers group loot rolls
+-- its own way, and a master looter's window can show an item still up for roll when the loot method changes
+local SAME_DROP = 120
 local TRADE_MATCH = 120 -- seconds between a trade and the receiver's own record of it
 -- Kills this far apart are on different raid nights. A night that runs past midnight is still one night
 local NIGHT_GAP = 6 * 3600
@@ -221,15 +225,31 @@ function Replay.Build(entries, opts)
                 for _, name in ipairs(d.m or {}) do
                     roster[Note(name)] = true
                 end
+                -- Who recorded it how: one client's two roll drops (or two window drops) of an item are two copies
+                local source = author .. ":" .. d.x:sub(1, 1)
                 local drop = lockout.dropByKey[d.x]
+                if not drop and not d.a then
+                    for _, other in ipairs(lockout.drops) do
+                        if other.item == d.i and not other.added and not other.sources[source] and
+                            math.abs(other.t - entry.t) <= SAME_DROP then
+                            drop = other
+                            lockout.dropByKey[d.x] = drop
+                            break
+                        end
+                    end
+                end
                 if drop then
                     -- A later copy only fills in what the first one lacked
                     drop.storedGuess = drop.storedGuess or d.g
                     Union(drop.roster, roster)
+                    drop.sources[source] = true
                 else
                     drop = {
                         uid = id .. ":" .. d.x,
                         key = d.x,
+                        sources = {
+                            [source] = true
+                        },
                         lockout = lockout,
                         item = d.i,
                         t = entry.t,
@@ -392,26 +412,20 @@ function Replay.Build(entries, opts)
             lockout.spans[person] = spans
         end
 
-        -- Deleted drops are gone. A drop an officer added, with a recorded drop of the same item in the same
-        -- lockout, may be the same one twice: both are flagged
-        local live, added, recorded = {}, {}, {}
+        -- Deleted drops are gone (a merged drop by its first copy's key, the one shown)
+        local live, recordedDrops = {}, lockout.drops
         for _, drop in ipairs(lockout.drops) do
             if lockout.deleted[drop.key] then
                 drop.deleted = true
             else
                 table.insert(live, drop)
-                local list = drop.added and added or recorded
-                list[drop.item] = (list[drop.item] or 0) + 1
             end
-        end
-        for _, drop in ipairs(live) do
-            drop.possibleDuplicate = (added[drop.item] or 0) > 0 and (recorded[drop.item] or 0) > 0
         end
         table.sort(live, DropOrder)
         lockout.drops = live
 
         -- Each drop's boss guess: what its entry stored, else the last boss killed before it, else Trash
-        for _, drop in ipairs(live) do
+        local function Place(drop)
             local guess = drop.storedGuess
             if not guess then
                 guess = TRASH
@@ -434,6 +448,9 @@ function Replay.Build(entries, opts)
             state.dropsByItem[drop.item] = state.dropsByItem[drop.item] or {}
             table.insert(state.dropsByItem[drop.item], drop)
         end
+        for _, drop in ipairs(live) do
+            Place(drop)
+        end
 
         -- Receipts to drops. Drop key first (master loot assignments), then each recipient's own receipt, then
         -- observers'. A receipt close to one already matched to the same person for that item is the same receipt
@@ -443,6 +460,7 @@ function Replay.Build(entries, opts)
             table.insert(byItem[drop.item], drop)
         end
         local function Match(drop, receipt)
+            receipt.matched = true
             if drop.receipt then
                 drop.receipt.t = math.min(drop.receipt.t, receipt.t)
                 drop.receipt.unusable = drop.receipt.unusable or receipt.unusable
@@ -463,9 +481,12 @@ function Replay.Build(entries, opts)
         for _, receipt in ipairs(lockout.receipts) do
             local drop = receipt.key and lockout.dropByKey[receipt.key]
             if drop and not drop.deleted and drop.item == receipt.item then
-                if not drop.receipt or drop.receipt.person == receipt.person then
-                    Match(drop, receipt)
+                -- A slot handed out again means the earlier assignment didn't go through (a full bag, say): the item
+                -- leaves the loot window once given
+                if drop.receipt and drop.receipt.person ~= receipt.person then
+                    drop.receipt = nil
                 end
+                Match(drop, receipt)
             else
                 table.insert(unkeyed, receipt)
             end
@@ -490,6 +511,69 @@ function Replay.Build(entries, opts)
                 end
             end
         end
+
+        -- A receipt with no drop to match (the master looter without the addon, or loot that was neither rolled on
+        -- nor master looted) is a drop of its own, unless a recorded drop of the item is close by (deleted ones too):
+        -- then it's a duplicate or a misreading of that one
+        local implied = {}
+        for _, firstPerson in ipairs({true, false}) do
+            for _, receipt in ipairs(unkeyed) do
+                if receipt.firstPerson == firstPerson and not receipt.matched then
+                    local same, recordedNear
+                    for _, drop in ipairs(implied) do
+                        if not same and drop.item == receipt.item and drop.receipt.person == receipt.person and
+                            math.abs(drop.receipt.t - receipt.t) <= SAME_RECEIPT then
+                            same = drop
+                        end
+                    end
+                    for _, drop in ipairs(recordedDrops) do
+                        if drop.item == receipt.item and math.abs(drop.t - receipt.t) <= SAME_DROP then
+                            recordedNear = true
+                        end
+                    end
+                    if same then
+                        Match(same, receipt) -- a deleted one's copies stay deleted with it
+                    elseif not recordedNear then
+                        local key = "v:" .. receipt.id:gsub("|", ":")
+                        local drop = {
+                            uid = lockout.id .. ":" .. key,
+                            key = key,
+                            sources = {},
+                            lockout = lockout,
+                            item = receipt.item,
+                            t = receipt.t,
+                            roster = {},
+                            implied = true,
+                            deleted = lockout.deleted[key]
+                        }
+                        lockout.dropByKey[key] = drop
+                        Match(drop, receipt)
+                        table.insert(implied, drop)
+                    end
+                end
+            end
+        end
+        for _, drop in ipairs(implied) do
+            if not drop.deleted then
+                Place(drop)
+                table.insert(lockout.drops, drop)
+            end
+        end
+        table.sort(lockout.drops, DropOrder)
+
+        -- A drop an officer added, with a recorded drop of the same item in the same lockout, may be the same one
+        -- twice: both are flagged
+        local added, recorded = {}, {}
+        for _, drop in ipairs(lockout.drops) do
+            local list = drop.added and added or recorded
+            list[drop.item] = (list[drop.item] or 0) + 1
+        end
+        for _, drop in ipairs(lockout.drops) do
+            drop.possibleDuplicate = (added[drop.item] or 0) > 0 and (recorded[drop.item] or 0) > 0
+        end
+    end
+    for _, drops in pairs(state.dropsByItem) do
+        table.sort(drops, DropOrder)
     end
 
     -- =================================================================

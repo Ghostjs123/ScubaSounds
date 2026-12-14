@@ -161,15 +161,28 @@ local function PugClass(name)
     return Readable(class, "string")
 end
 
--- Who's in the raid and inside this instance right now
+-- Who's in the raid and inside this instance right now: in the same zone as our own roster entry (some bosses' areas
+-- name the zone there differently from GetRealZoneText)
 local function RosterInInstance()
     local names = {}
-    local zone = Readable(GetRealZoneText(), "string")
     local inRaid = IsInRaid()
-    if not zone or issecretvalue(inRaid) or not inRaid then
+    if issecretvalue(inRaid) or not inRaid then
         return names
     end
-    for i = 1, Readable(GetNumGroupMembers(), "number") or 0 do
+    local count = Readable(GetNumGroupMembers(), "number") or 0
+    local zone
+    for i = 1, count do
+        local isMe = UnitIsUnit("raid" .. i, "player")
+        if not issecretvalue(isMe) and isMe then
+            zone = Readable(select(7, GetRaidRosterInfo(i)), "string")
+            break
+        end
+    end
+    zone = zone or Readable(GetRealZoneText(), "string")
+    if not zone then
+        return names
+    end
+    for i = 1, count do
         local _, _, _, _, _, _, memberZone, online = GetRaidRosterInfo(i)
         local name = ScubaSounds:FullName("raid" .. i)
         if name and not issecretvalue(memberZone) and memberZone == zone and not issecretvalue(online) and online then
@@ -609,23 +622,34 @@ function handlers.LOOT_CLOSED()
     wipe(lootSlots)
 end
 
--- Loot lines: ours are written straight away, others' as an observer
-local LOOT_LINES = {} -- {pattern, won, self}
-for _, line in ipairs({{"LOOT_ROLL_YOU_WON", true, true}, {"LOOT_ROLL_WON", true, false},
-                       {"LOOT_ITEM_SELF_MULTIPLE", false, true}, {"LOOT_ITEM_SELF", false, true},
-                       {"LOOT_ITEM_MULTIPLE", false, false}, {"LOOT_ITEM", false, false}}) do
-    local format = _G[line[1]]
-    if type(format) == "string" then
-        table.insert(LOOT_LINES, {FormatToPattern(format, true), line[2], line[3]})
+-- Loot lines: ours are written straight away, others' as an observer. The client's strings vary like the roll lines
+-- (see LootRolls): a loot history link in front, a linked name, and on Forever the compact won lines
+local LOOT_LINES -- {pattern, won, self}
+
+-- Built from the client's strings; again in tests after they change them
+function Recorder.BuildLootLines()
+    LOOT_LINES = {}
+    for _, line in ipairs({{"LOOT_ROLL_YOU_WON_NO_SPAM_NEED", true, true}, {"LOOT_ROLL_YOU_WON_NO_SPAM_GREED", true, true},
+                           {"LOOT_ROLL_WON_NO_SPAM_NEED", true, false}, {"LOOT_ROLL_WON_NO_SPAM_GREED", true, false},
+                           {"LOOT_ROLL_YOU_WON", true, true}, {"LOOT_ROLL_WON", true, false},
+                           {"LOOT_ITEM_SELF_MULTIPLE", false, true}, {"LOOT_ITEM_SELF", false, true},
+                           {"LOOT_ITEM_MULTIPLE", false, false}, {"LOOT_ITEM", false, false}}) do
+        local pattern = ScubaSounds.LootRolls.Pattern(_G[line[1]])
+        if pattern then
+            table.insert(LOOT_LINES, {pattern, line[2], line[3]})
+        end
     end
 end
+Recorder.BuildLootLines()
 
+-- Who a loot line is about (nil when it's us), whether it's a roll's won line, and whether it's about us
 local function ParseLootLine(text)
+    text = ScubaSounds.LootRolls.Strip(text)
     for _, line in ipairs(LOOT_LINES) do
-        local first = text:match(line[1])
-        if first then
-            local name = not line[3] and first or nil
-            return name, line[2], line[3]
+        local captures = {text:match(line[1])}
+        if #captures > 0 then
+            local _, name = ScubaSounds.LootRolls.Captures(unpack(captures))
+            return not line[3] and name or nil, line[2], line[3]
         end
     end
     return nil
@@ -643,7 +667,8 @@ function handlers.CHAT_MSG_LOOT(text)
     end
     local link = ScubaSounds:ItemLinkIn(text)
     local itemId = ItemIdOf(link)
-    if not itemId or not IsEpicOrBetter(itemId, link) then
+    -- Disenchanting's results (a Nexus Crystal) come in as loot lines too
+    if not itemId or ScubaSounds:IsIgnoredDungeonLoot(itemId) or not IsEpicOrBetter(itemId, link) then
         return
     end
     if isSelf then

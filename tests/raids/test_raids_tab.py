@@ -75,7 +75,7 @@ def hovering_an_item_shows_where_it_dropped_and_went():
     tab.refresh()
     tab.c.run("local r = ScubaSounds.UI.Raids.items.used[1]; r.scripts.OnEnter(r)")
     lines = list(lua_to_python(tab.c.eval("TOOLTIP_LINES")))
-    check(lines[2] == "Dropped by Magmadar" and lines[3] == "Bear Mon", lines)
+    check(lines[2] == "Dropped by Magmadar" and lines[3] == "|cffc79c6eBear Mon|r", lines)
     check(lines[4].startswith("Seen drop by 9 guild members"), lines)
     check(lines[-1] == "Right-click for officer actions", lines)
 
@@ -97,7 +97,7 @@ def a_roll_win_shows_need_or_greed_after_the_item_and_in_its_tooltip():
     check("I Item %d  Greed | Bear Mon" % rec.SULF in shown.split("\n"), shown)
     tab.c.run("local r = ScubaSounds.UI.Raids.items.used[1]; r.scripts.OnEnter(r)")
     lines = list(lua_to_python(tab.c.eval("TOOLTIP_LINES")))
-    check(lines[3] == "Bear Mon" and lines[4] == "Won on a Greed roll", lines)
+    check(lines[3] == "|cffc79c6eBear Mon|r" and lines[4] == "Won on a Greed roll", lines)
 
 
 @test

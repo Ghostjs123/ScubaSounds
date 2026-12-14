@@ -139,6 +139,45 @@ def forever_style_links_are_recorded():
 
 
 @test
+def forever_won_lines_name_the_winner():
+    """Forever's won lines start with a loot history link ("|HlootHistory:54258689|h[Loot]|h: Name won: [item]") and
+    may link the name, or come as the compact line. The winner is named, not the history ID, and their "receives loot"
+    after it is the same item, even once master loot is on."""
+    c = Client("Bear Mon")
+    c.run(r"""
+LOOT_ROLL_WON = [[|HlootHistory:%d|h[Loot]|h: %s won: %s.]]
+LOOT_ROLL_YOU_WON = [[|HlootHistory:%d|h[Loot]|h: You won: %s.]]
+LOOT_ROLL_WON_NO_SPAM_NEED = [[|HlootHistory:%1$d|h[Loot]|h: %2$s (Need - %3$d) Won: %4$s]]
+ScubaSounds.LootRolls.BuildPatterns()
+ScubaSounds.RaidRecorder.BuildLootLines()
+""")
+    in_raid(c, saved=True)
+    kill_boss(c)
+    c.run('LOOT_METHOD = "master"; QUALITY[%d] = 4; QUALITY[%d] = 4' % (SULF, TALIS))
+    sulf, talis = c.eval("Link(%d)" % SULF), c.eval("Link(%d)" % TALIS)
+    c.fire("CHAT_MSG_LOOT", "|HlootHistory:54258689|h[Loot]|h: |Hplayer:Pug Person|h[Pug Person]|h won: %s." % sulf)
+    c.fire("CHAT_MSG_LOOT", "Pug Person receives loot: %s." % sulf)
+    c.fire("CHAT_MSG_LOOT", "|HlootHistory:54258690|h[Loot]|h: Kay Mon (Need - 77) Won: %s" % talis)
+    c.fire("CHAT_MSG_LOOT", "|HlootHistory:54258691|h[Loot]|h: You won: %s." % talis)
+    c.step(6)
+    recvs = sorted((e[2].get("p", ""), e[2]["i"], e[2]["v"], e[2].get("n", "")) for e in c.entries("recv"))
+    check(recvs == sorted([("Pug Person", SULF, "roll", ""), ("Kay Mon", TALIS, "roll", "need"),
+                           ("", TALIS, "roll", "")]), "receipts %r" % recvs)
+
+
+@test
+def a_disenchants_crystal_is_not_loot():
+    """Disenchanting under master loot prints "You receive loot: [Nexus Crystal]", a big item."""
+    c = Client("Bear Mon")
+    in_raid(c, saved=True)
+    kill_boss(c)
+    c.run('LOOT_METHOD = "master"; QUALITY[20725] = 3; ScubaSounds.Data.BigItemIdsMap = {["20725"] = true}')
+    c.fire("CHAT_MSG_LOOT", "You receive loot: %s." % c.eval("Link(20725)"))
+    c.step(6)
+    check(c.entries("recv") == [], "receipts %r" % c.entries("recv"))
+
+
+@test
 def blues_and_loot_outside_raids_are_ignored():
     c = Client("Bear Mon")
     in_raid(c, saved=True)

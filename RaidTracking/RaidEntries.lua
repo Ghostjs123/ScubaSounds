@@ -144,8 +144,9 @@ local function OneOf(set)
     end
 end
 
+-- A character name: never only digits (a misread loot line's loot history ID)
 local function Name(value)
-    return IsText(value, MAX_NAME)
+    return IsText(value, MAX_NAME) and not value:match("^%d+$")
 end
 
 local optionalWhole, optionalText, optionalName = Optional(IsWhole), Optional(IsText), Optional(Name)

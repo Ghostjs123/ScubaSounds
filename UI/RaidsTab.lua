@@ -145,13 +145,13 @@ local function RollOf(drop)
     return not drop.corrected and drop.receipt and drop.receipt.roll or nil
 end
 
--- Where a drop went, as shown (docs\RAID_TRACKING_DESIGN.md, "Outcomes"), and its color
+-- Where a drop went, as shown (docs\RAID_TRACKING_DESIGN.md, "Outcomes"), and its color (the name in its class color)
 local function Outcome(drop)
     local status = drop.status
     if not status then
         return "Not recorded", OUTCOME_COLORS.none
     end
-    local name = Shown:DisplayName(status.person)
+    local name = Shown:ColoredName(status.person)
     local kind = status.kind
     if kind == "won" then
         return IsPug(status.person) and name .. " (pug)" or name, OUTCOME_COLORS.won
