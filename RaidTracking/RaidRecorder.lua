@@ -1,6 +1,7 @@
 -- ScubaSounds: raid tracking's recorders (docs\RAID_TRACKING_DESIGN.md, "Who records what" and "How items are
 -- followed"). Turns what this client sees into log entries (see RaidEntries for the kinds):
 --   presence  entering and leaving the raid instance
+--   starts    a raid starting: RAID_SIZE or more of the group inside the instance before it has a lockout
 --   kills     ENCOUNTER_END, written once the game shows the lockout ID
 --   drops     epic or better items going up for roll, and the master looter's loot window
 --   receipts  our own loot ("You won", "You receive loot"), others' as an observer, and master loot assignments
@@ -34,6 +35,9 @@ local OBSERVED_WINDOW = {
 local WON_THEN_LOOTED = 30 -- seconds: "You receive loot" this soon after "You won" for the same item is the same item
 local DISENCHANT_BAG_WINDOW = 5 -- seconds after a Disenchant cast for the bags to show which item went
 local UNBOUND_EXPIRY = 12 * 3600 -- entries waiting for a lockout this long are past what a bind can claim
+local RAID_SIZE = 10 -- people of the group inside a raid instance for a raid to have started
+local START_WINDOW = 12 * 3600 -- a raid's start naming us this recently is ours: no other is written
+local START_CHECK_INTERVAL = 15 -- seconds between checks for a raid starting (people zone in without an event)
 local TRADE_SLOTS = 6 -- the 7th slot is "will not be traded"
 local MAX_LOOT_CANDIDATES = 40
 local WINDOW_SCAN_INTERVAL = 60 -- seconds between checks of held items' raid trade windows
@@ -53,6 +57,8 @@ local bossCounts = {} -- raid name -> how many bosses it has, from the same
 local observed = {} -- observation key -> event time of the last copy in the log
 local presence = nil -- the raid our open presence span is in, this session
 local pendingKills = {} -- kills waiting for the lockout ID
+local starts = {} -- raid starts in the log: {raid, t, author = name key, roster = name key set}
+local starting = false -- a start is waiting out its random delay
 local lootSlots = {} -- master loot window slot -> {key, item, candidates}
 local recentWins = {} -- name key .. ":" .. item ID -> GetTime() of its "won" line
 local trade = nil -- the open (or just closed) trade: partner, class, given and received item IDs
@@ -259,10 +265,11 @@ end
 local TRADE_WINDOW_PATTERN = type(BIND_TRADE_TIME_REMAINING) == "string" and
                                  FormatToPattern(BIND_TRADE_TIME_REMAINING, true)
 
+-- "1 hour 59 min", "1 hr 59 mins", "45 Min": each unit by its first letter
 local function Seconds(text)
-    local hours = tonumber(text:match("(%d+) [Hh]our")) or 0
-    local minutes = tonumber(text:match("(%d+) [Mm]in")) or 0
-    local seconds = tonumber(text:match("(%d+) [Ss]ec")) or 0
+    local hours = tonumber(text:match("(%d+)%s*[Hh]")) or 0
+    local minutes = tonumber(text:match("(%d+)%s*[Mm]")) or 0
+    local seconds = tonumber(text:match("(%d+)%s*[Ss]")) or 0
     local total = hours * 3600 + minutes * 60 + seconds
     return total > 0 and total or nil
 end
@@ -449,6 +456,57 @@ local function UpdatePresence(loggingOut)
 end
 
 -- =================================================================
+-- A raid starting: the Raids tab shows it from then on, before the first kill gives it a lockout
+-- =================================================================
+local function NoteStart(entry)
+    local roster = {}
+    for _, name in ipairs(entry.d.m or {}) do
+        roster[NameKey(name)] = true
+    end
+    table.insert(starts, {
+        raid = entry.d.r,
+        t = entry.t,
+        author = NameKey(entry.a),
+        roster = roster
+    })
+end
+
+-- Whether the log has a recent start of this raid naming us (someone in our group got there first)
+local function Started(raid, me, t)
+    for _, start in ipairs(starts) do
+        if start.raid == raid and math.abs(t - start.t) <= START_WINDOW and (start.author == me or start.roster[me]) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Written by whoever's client sees it first, like the other observations, unless the raid already has a lockout (then
+-- it's shown already)
+local function CheckStart()
+    local raid = CurrentRaid()
+    local me = Raids:MyKey()
+    if starting or not raid or not me or lockouts[raid] or Started(raid, me, Now()) or
+        #RosterInInstance() < RAID_SIZE then
+        return
+    end
+    starting = true
+    local t = Now()
+    C_Timer.After(OBSERVE_DELAY_MIN + math.random() * (OBSERVE_DELAY_MAX - OBSERVE_DELAY_MIN), function()
+        starting = false
+        if CurrentRaid() ~= raid or lockouts[raid] or Started(raid, me, t) then
+            return
+        end
+        local roster = RosterInInstance()
+        if #roster >= RAID_SIZE then
+            Write("open", ForRaid(raid, {
+                m = roster
+            }), t)
+        end
+    end)
+end
+
+-- =================================================================
 -- Trade windows: an item we hold that's still within the raid's 2-hour trade window becomes ours when it ends
 -- =================================================================
 local function CheckTradeWindows()
@@ -457,21 +515,6 @@ local function CheckTradeWindows()
         return
     end
     local now, pending = Now(), PendingCounts()
-    -- Windows that have ended, written with when they ended (we may have been offline then)
-    for itemId, ends in pairs(notes.windows) do
-        local open = {}
-        for _, endsAt in ipairs(ends) do
-            if endsAt > now then
-                table.insert(open, endsAt)
-            elseif (pending[itemId] or 0) > 0 and Write("step", {
-                s = "window",
-                i = itemId
-            }, endsAt) then
-                pending[itemId] = pending[itemId] - 1
-            end
-        end
-        notes.windows[itemId] = #open > 0 and open or nil
-    end
     -- The windows of what we still hold, from the tooltips
     local found = {}
     ForEachBagItem(function(bag, slot, itemId)
@@ -483,6 +526,30 @@ local function CheckTradeWindows()
             end
         end
     end)
+    -- Windows that have ended, written with when they ended (we may have been offline then). A copy whose tooltip still
+    -- shows a window hasn't ended, whatever the last reading said
+    for itemId, ends in pairs(notes.windows) do
+        local stillOpen = #(found[itemId] or {})
+        local ended = 0
+        for _, endsAt in ipairs(ends) do
+            if endsAt <= now then
+                ended = ended + 1
+            end
+        end
+        local toWrite = math.min(ended, #ends - stillOpen)
+        for _, endsAt in ipairs(ends) do
+            if toWrite > 0 and endsAt <= now and (pending[itemId] or 0) > 0 and Write("step", {
+                s = "window",
+                i = itemId
+            }, endsAt) then
+                toWrite = toWrite - 1
+                pending[itemId] = pending[itemId] - 1
+            end
+        end
+    end
+    for itemId in pairs(notes.windows) do
+        notes.windows[itemId] = found[itemId]
+    end
     for itemId in pairs(pending) do
         notes.windows[itemId] = found[itemId]
     end
@@ -498,16 +565,19 @@ function handlers.PLAYER_ENTERING_WORLD()
     RefreshLockouts()
     UpdatePresence(false)
     RequestRaidInfo()
+    CheckStart()
 end
 
 function handlers.ZONE_CHANGED_NEW_AREA()
     RefreshLockouts()
     UpdatePresence(false)
     RequestRaidInfo()
+    CheckStart()
 end
 
 function handlers.GROUP_ROSTER_UPDATE()
     UpdatePresence(false)
+    CheckStart()
 end
 
 function handlers.PLAYER_LOGOUT()
@@ -721,27 +791,42 @@ local function TradeItems(getLink)
     return items
 end
 
+-- Who we're trading with: the trade's unit, else the name the trade window shows (the unit can be missing when they
+-- opened the trade). Fills in what's still unknown
+local function ReadPartner()
+    if not trade then
+        return
+    end
+    if not trade.partner then
+        trade.partner = ScubaSounds:FullName("NPC")
+        local shown = _G.TradeFrameRecipientNameText
+        local text = not trade.partner and shown and shown.GetText and shown:GetText()
+        trade.partner = trade.partner or Readable(text, "string")
+        if trade.partner == "" then
+            trade.partner = nil
+        end
+    end
+    if trade.partner and not trade.class then
+        local _, partnerClass = UnitClass("NPC")
+        trade.class = Readable(partnerClass, "string")
+    end
+end
+
 local function SnapshotTrade()
     if not trade then
         return
     end
+    ReadPartner()
     trade.given = TradeItems(GetTradePlayerItemLink)
     trade.received = TradeItems(GetTradeTargetItemLink)
 end
 
 function handlers.TRADE_SHOW()
-    local partner = ScubaSounds:FullName("NPC")
-    local class
-    if partner then
-        local _, partnerClass = UnitClass("NPC")
-        class = Readable(partnerClass, "string")
-    end
     trade = {
-        partner = partner,
-        class = class,
         given = {},
         received = {}
     }
+    ReadPartner()
 end
 
 handlers.TRADE_PLAYER_ITEM_CHANGED = SnapshotTrade
@@ -918,6 +1003,9 @@ end
 -- =================================================================
 -- Copies of observations already in the log, so ours are skipped
 Raids:OnEntry(function(entry)
+    if entry.k == "open" and Entries.IsValid(entry.k, entry.d) then
+        NoteStart(entry)
+    end
     if Entries.IsValid(entry.k, entry.d) then
         local key = ObservationKey(entry.k, entry.d, entry.a)
         if key then
@@ -928,7 +1016,11 @@ end)
 
 ScubaSounds.Ledger:OnReady(function(store)
     wipe(observed)
+    wipe(starts)
     for _, entry in ipairs(store:Entries()) do
+        if entry.k == "open" and Entries.IsValid(entry.k, entry.d) then
+            NoteStart(entry)
+        end
         if Entries.RAID_KINDS[entry.k] and Entries.IsValid(entry.k, entry.d) then
             local key = ObservationKey(entry.k, entry.d, entry.a)
             if key then
@@ -941,6 +1033,7 @@ ScubaSounds.Ledger:OnReady(function(store)
     UpdatePresence(false)
     RequestRaidInfo()
     C_Timer.After(LOGIN_SCAN_DELAY, CheckTradeWindows)
+    CheckStart()
 end)
 
 frame:SetScript("OnEvent", function(_, event, ...)
@@ -954,6 +1047,7 @@ for event in pairs(handlers) do
     end
 end
 C_Timer.NewTicker(WINDOW_SCAN_INTERVAL, CheckTradeWindows)
+C_Timer.NewTicker(START_CHECK_INTERVAL, CheckStart)
 
 if BuybackItem then
     hooksecurefunc("BuybackItem", function()

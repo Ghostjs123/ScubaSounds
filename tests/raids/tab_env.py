@@ -143,11 +143,11 @@ def strip_colors(text):
 
 
 class Tab:
-    def __init__(self, name="Kay Mon", rank=0):
+    def __init__(self, name="Kay Mon", rank=0, saved=True):
         self.c = Client(name)
         c = self.c
         c.run("RANK = %d" % rank)
-        rec.in_raid(c, saved=True)
+        rec.in_raid(c, saved=saved)
         c.fire("GUILD_ROSTER_UPDATE")
         c.step(3)
         c.run(UI_FAKE)

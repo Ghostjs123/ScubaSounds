@@ -165,6 +165,12 @@ local function Outcome(drop)
     return "Vendored (" .. name .. ")", OUTCOME_COLORS.sold
 end
 
+-- What a lockout's open and asked state is kept by: its start's ID when it has one, so it carries over from before the
+-- lockout ID was known
+local function ShownKey(lockout)
+    return lockout.startId or lockout.id
+end
+
 local function DateText(time)
     local format = date("%Y", time) == date("%Y", GetServerTime()) and "%b %d" or "%b %d %Y"
     return (date(format, time):gsub(" 0", " "))
@@ -173,7 +179,8 @@ end
 -- A lockout's raid nights with their days: "Oct 26 (Mon)", or "Oct 26 (Mon) + Oct 27 (Tue)" over several
 local function NightsText(lockout)
     local nights = {}
-    for _, night in ipairs(lockout.nights or {lockout.firstKill}) do
+    local times = lockout.nights and #lockout.nights > 0 and lockout.nights or {lockout.started}
+    for _, night in ipairs(times) do
         table.insert(nights, DateText(night) .. " (" .. date("%a", night) .. ")")
     end
     return table.concat(nights, " + ")
@@ -365,7 +372,7 @@ local function RaidMenu(lockout)
         text = "Delete raid",
         func = function()
             StaticPopup_Show("SCUBASOUNDS_DELETE_RAID", (lockout.raid or "this raid") .. " · " ..
-                DateText(lockout.firstKill), nil, lockout)
+                DateText(lockout.started), nil, lockout)
         end
     }})
 end
@@ -457,7 +464,7 @@ local function CreateLockoutHeader()
         local sync = ScubaSounds.Ledger.sync
         local low, high = LockoutDays(lockout)
         if sync and low and sync:SyncRange(low, high) ~= false then
-            ui.asked[lockout.id] = GetTime()
+            ui.asked[ShownKey(lockout)] = GetTime()
             ScubaSounds:RefreshRaids()
             C_Timer.After(ASKED_SECONDS, function()
                 ScubaSounds:RefreshRaids()
@@ -475,13 +482,14 @@ local function CreateLockoutHeader()
     header:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     header:SetScript("OnClick", function(self, button)
         if button == "RightButton" then
-            if Raids:IsOfficer() then
+            if Raids:IsOfficer() and not self.Lockout.temp then
                 RaidMenu(self.Lockout)
             end
             return
         end
         local open = ScubaSounds_Options.RaidsOpen
-        open[self.Lockout.id] = not open[self.Lockout.id] or nil
+        local key = ShownKey(self.Lockout)
+        open[key] = not open[key] or nil
         ScubaSounds:RefreshRaids()
     end)
     return header
@@ -539,8 +547,8 @@ local function ShowDropTooltip(row)
     local seen = #Members(drop.seen)
     GameTooltip:AddLine("Seen drop by " .. seen .. (seen == 1 and " guild member" or " guild members") .. " in the raid",
         0.66, 0.66, 0.66)
-    -- Everyone sees these; only officers learn that officers can change things
-    local officer = Raids:IsOfficer()
+    -- Everyone sees these; only officers learn that officers can change things (once the raid has its lockout)
+    local officer = Raids:IsOfficer() and not drop.lockout.temp
     if drop.corrected then
         GameTooltip:AddLine("Corrected by hand", 0.66, 0.66, 0.66)
     end
@@ -586,7 +594,7 @@ local function CreateItemRow()
     row:SetScript("OnLeave", GameTooltip_Hide)
     row:SetScript("OnClick", function(self, button)
         if button == "RightButton" then
-            if Raids:IsOfficer() then
+            if Raids:IsOfficer() and not self.Drop.lockout.temp then
                 DropMenu(self.Drop)
             end
             return
@@ -735,12 +743,22 @@ end
 -- =================================================================
 -- The page
 -- =================================================================
+-- A raid that started but never got a lockout, a kill or a drop (everyone left first), once it's quiet
+local function NeverStarted(lockout)
+    if not lockout.temp or #lockout.kills > 0 or #lockout.drops > 0 then
+        return false
+    end
+    local now = GetServerTime()
+    return next(Replay.InsideAt(lockout, now)) == nil and now - Replay.LastActivity(lockout) > LIVE_FOR
+end
+
 local function VisibleLockouts(state)
     local filter = ScubaSounds_Options.RaidFilter
     local cutoff = ScubaSounds_Options.RaidRecentOnly and GetServerTime() - RECENT_DAYS * DAY or nil
     local list = {}
     for _, lockout in ipairs(Shown:GuildRaids()) do
-        if (filter == "all" or lockout.raid == filter) and (not cutoff or lockout.firstKill >= cutoff) then
+        if (filter == "all" or lockout.raid == filter) and (not cutoff or lockout.started >= cutoff) and
+            not NeverStarted(lockout) then
             table.insert(list, lockout)
         end
     end
@@ -908,8 +926,9 @@ local function BossGroups(lockout)
 end
 
 -- Lays out an open lockout's body from y down. Returns the new y
+-- Officers' changes name the lockout, so a raid waiting for its lockout ID takes none
 local function LayOutBody(lockout, y)
-    local officer = Raids:IsOfficer()
+    local officer = Raids:IsOfficer() and not lockout.temp
     local indent = LOOT_INDENT
     local width = ui.width - indent
     local function Line(text, onRightClick, hint)
@@ -941,7 +960,7 @@ local function LayOutBody(lockout, y)
 
     local closed = ScubaSounds_Options.RaidBossesClosed
     for _, group in ipairs(BossGroups(lockout)) do
-        local key = lockout.id .. "|" .. group.boss
+        local key = ShownKey(lockout) .. "|" .. group.boss
         local isOpen = not closed[key]
         local line = ui.bosses:Get()
         line.Key = key
@@ -1022,7 +1041,8 @@ function ScubaSounds:RefreshRaids()
     end
     local lockouts = VisibleLockouts(state)
     ui.empty:SetShown(#lockouts == 0)
-    ui.empty:SetText(#Shown:GuildRaids() == 0 and "No raids recorded yet. Raids show here after their first boss kill." or
+    ui.empty:SetText(#Shown:GuildRaids() == 0 and
+                         "No raids recorded yet. Raids show here once 10 of the group are inside." or
                          "No raids match these filters.")
 
     -- Drops that weren't there the last time the tab drew have just arrived: lit up for NEW_GLOW seconds. The first
@@ -1048,7 +1068,7 @@ function ScubaSounds:RefreshRaids()
         header.Lockout = lockout
         header:SetPoint("TOPLEFT", 0, -y)
         header:SetWidth(ui.width)
-        local isOpen = open[lockout.id]
+        local isOpen = open[ShownKey(lockout)]
         header.Toggle:SetTexture(isOpen and MINUS or PLUS)
         header.Title:SetText((lockout.raid or "Unknown raid") .. " · " .. NightsText(lockout))
         local now = GetServerTime()
@@ -1059,10 +1079,10 @@ function ScubaSounds:RefreshRaids()
         header:SetBackdropColor(bg[1], bg[2], bg[3], 1)
         header:SetBackdropBorderColor(border[1], border[2], border[3], 1)
         local bosses = #lockout.kills .. (lockout.bossTotal and ("/" .. lockout.bossTotal) or "") ..
-                           (lockout.bossTotal == 1 and " boss" or " bosses")
+                           ((lockout.bossTotal or #lockout.kills) == 1 and " boss" or " bosses")
         header.Summary:SetText((live and (GREEN .. "Live|r · ") or "") .. bosses .. " · " .. #Members(lockout.attended) ..
                                    " present" .. (inside > 0 and (" · " .. inside .. " inside now") or ""))
-        local asked = ui.asked[lockout.id]
+        local asked = ui.asked[ShownKey(lockout)]
         local recentlyAsked = asked and GetTime() - asked < ASKED_SECONDS
         header.Sync:SetText(recentlyAsked and "Asked" or "Sync")
         header.Sync:SetEnabled(not recentlyAsked)

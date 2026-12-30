@@ -33,7 +33,7 @@ function(state)
             table.insert(drops, table.concat({drop.key, drop.item, drop.boss, status, keys(drop.seen),
                 drop.possibleDuplicate and "dup" or "", drop.corrected and "fixed" or ""}, "|"))
         end
-        table.insert(out, table.concat({lockout.id, lockout.raid or "?", lockout.firstKill,
+        table.insert(out, table.concat({lockout.id, lockout.raid or "?", lockout.firstKill or "-",
             table.concat(kills, ";"), keys(lockout.attended), table.concat(drops, ";")}, "#"))
     end
     return table.concat(out, "\n")

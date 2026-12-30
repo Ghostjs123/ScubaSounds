@@ -2,7 +2,8 @@
 -- for everyone else the tab doesn't exist (see LayOutOptionsTabs). Per character, or per person with all their
 -- characters together: raids attended, items won, big items won and drops seen, each row opening to its details per
 -- raid. While in a raid the list splits into "In your raid" and everyone else, and the raid's loot roles show at the
--- top with a Change for each. Everything is counted from the same replayed log as the Raids tab
+-- top with a Change for each. A search keeps the rows whose name matches, and those with a matching item won or under
+-- Seen drop (whose details then show only those items). Everything is counted from the same replayed log as the Raids tab
 local _G = _G
 local CreateFrame = _G.CreateFrame
 local GameTooltip = _G.GameTooltip
@@ -21,6 +22,8 @@ local OFFICER_INDENT = Style.OFFICER_INDENT
 local OFFICER_LABEL_WIDTH = Style.OFFICER_LABEL_WIDTH
 local OFFICER_ITEM_HEIGHT = Style.OFFICER_ITEM_HEIGHT
 local OFFICER_ITEM_COLUMNS = Style.OFFICER_ITEM_COLUMNS
+local SEARCH_WIDTH = Style.SEARCH_WIDTH
+local SEARCH_HEIGHT = Style.SEARCH_HEIGHT
 
 local Raids = ScubaSounds.Raids
 local Shown = Raids.Shown
@@ -79,7 +82,16 @@ local function Attended(stats, lockout)
     end
 end
 
+-- Big items (Data\NotableLoot.lua: Essence of Water and the like) are recorded as drops but aren't counted as seen
+local function IsNotableBigItem(itemId)
+    local big = ScubaSounds.Data.BigItemIdsMap
+    return big ~= nil and big[tostring(itemId)] == true
+end
+
 local function Saw(stats, lockout, drop)
+    if IsNotableBigItem(drop.item) then
+        return
+    end
     local raid = RaidOf(stats, lockout)
     stats.seen = stats.seen + 1
     raid.seen[drop.item] = (raid.seen[drop.item] or 0) + 1
@@ -123,7 +135,9 @@ local function Count(state)
         end
     end
     for _, lockout in ipairs(Shown:GuildRaids()) do
-        if not options.OfficerRaidsOff[lockout.raid] and (not cutoff or lockout.firstKill >= cutoff) then
+        -- Attendance counts kills, so a raid without one yet counts for nothing
+        if lockout.firstKill and not options.OfficerRaidsOff[lockout.raid] and
+            (not cutoff or lockout.firstKill >= cutoff) then
             for key, on in pairs(lockout.attended) do
                 if on then
                     Each(key, Attended, lockout)
@@ -317,9 +331,57 @@ local function RefreshSoon()
     end)
 end
 
+-- How an item is searched: its name once loaded, else "item <ID>"
+local function ItemText(itemId)
+    local item = Shared.ItemName(itemId, RefreshSoon)
+    return string.lower(item and item.name or ("Item " .. itemId))
+end
+
+local function Matches(text, query)
+    return string.lower(text):find(query, 1, true) ~= nil
+end
+
+-- A raid's Seen drop items: what they could have used and haven't won (the Drops seen count still has everything),
+-- only those matching query when given. Each {itemId, meta, note}
+local function SeenItems(raid, class, query)
+    local wonItems = {}
+    for _, drop in ipairs(raid.won) do
+        wonItems[drop.item] = true
+    end
+    local seen = {}
+    for itemId, count in pairs(raid.seen) do
+        if not wonItems[itemId] and CouldEquip(class, itemId) and (not query or Matches(ItemText(itemId), query)) then
+            table.insert(seen, {itemId, "×" .. count, "Seen drop " .. count .. (count == 1 and " time" or " times")})
+        end
+    end
+    return seen
+end
+
+-- A raid's won drops, only those matching query when given
+local function WonDrops(raid, query)
+    local won = {}
+    for _, drop in ipairs(raid.won) do
+        if not query or Matches(ItemText(drop.item), query) then
+            table.insert(won, drop)
+        end
+    end
+    return won
+end
+
+-- Whether a character won, or has under Seen drop, an item matching query in any raid
+local function HasItemMatch(stats, class, query)
+    for _, raid in pairs(stats.raids) do
+        if #WonDrops(raid, query) > 0 or #SeenItems(raid, class, query) > 0 then
+            return true
+        end
+    end
+    return false
+end
+
 -- One person's or character's details per raid, from y down at x. class: the character's, so "Seen drop" only lists
--- what they could have equipped (the Drops seen count still has everything). Returns the new y
-local function LayOutDetails(stats, x, y, class)
+-- what they could have equipped (the Drops seen count still has everything). query: shown for a search matching items
+-- they won or saw, so only those show, in the raids that have them. Returns the new y
+local function LayOutDetails(stats, x, y, class, query)
     local raidNames = {}
     for name in pairs(stats.raids) do
         table.insert(raidNames, name)
@@ -364,53 +426,45 @@ local function LayOutDetails(stats, x, y, class)
     end
     for _, name in ipairs(raidNames) do
         local raid = stats.raids[name]
-        local title = ui.texts:Get()
-        title:SetFontObject("GameFontNormalSmall")
-        title:SetPoint("TOPLEFT", x, -y - 4)
-        title:SetWidth(ui.width - x)
-        title:SetText(name .. GREY .. " · " .. raid.count .. (raid.count == 1 and " raid" or " raids") .. "|r")
-        title:SetTextColor(1, 0.82, 0)
-        y = y + 18
-        local won, big = {}, {}
-        table.sort(raid.won, function(a, b)
-            return (a.night or a.lockout.firstKill) > (b.night or b.lockout.firstKill)
-        end)
-        for _, drop in ipairs(raid.won) do
-            local date = Shared.DateText(drop.night or drop.lockout.firstKill)
-            local isBig = ScubaSounds.Data.RaidBigItems[drop.item] == true
-            local entry = {drop.item, date, "Won " .. date, isBig}
-            table.insert(won, entry)
-            if isBig then
-                table.insert(big, entry)
+        local seen = SeenItems(raid, class, query)
+        local wonDrops = WonDrops(raid, query)
+        if not query or #seen > 0 or #wonDrops > 0 then
+            local title = ui.texts:Get()
+            title:SetFontObject("GameFontNormalSmall")
+            title:SetPoint("TOPLEFT", x, -y - 4)
+            title:SetWidth(ui.width - x)
+            title:SetText(name .. GREY .. " · " .. raid.count .. (raid.count == 1 and " raid" or " raids") .. "|r")
+            title:SetTextColor(1, 0.82, 0)
+            y = y + 18
+            local won, big = {}, {}
+            table.sort(wonDrops, function(a, b)
+                return (a.night or a.lockout.firstKill) > (b.night or b.lockout.firstKill)
+            end)
+            for _, drop in ipairs(wonDrops) do
+                local date = Shared.DateText(drop.night or drop.lockout.firstKill)
+                local isBig = ScubaSounds.Data.RaidBigItems[drop.item] == true
+                local entry = {drop.item, date, "Won " .. date, isBig}
+                table.insert(won, entry)
+                if isBig then
+                    table.insert(big, entry)
+                end
             end
-        end
-        -- Seen drop: what they could have used and haven't won (the Drops seen count still has everything)
-        local wonItems = {}
-        for _, drop in ipairs(raid.won) do
-            wonItems[drop.item] = true
-        end
-        local seen = {}
-        for itemId, count in pairs(raid.seen) do
-            if not wonItems[itemId] and CouldEquip(class, itemId) then
-                table.insert(seen, {itemId, "×" .. count, "Seen drop " .. count .. (count == 1 and " time" or " times")})
+            -- A to Z by name (an item still loading sorts as "Item <ID>" until it arrives, then the tab sorts again)
+            local sortNames = {}
+            for _, entry in ipairs(seen) do
+                sortNames[entry[1]] = ItemText(entry[1])
             end
+            table.sort(seen, function(a, b)
+                local nameA, nameB = sortNames[a[1]], sortNames[b[1]]
+                if nameA ~= nameB then
+                    return nameA < nameB
+                end
+                return a[1] < b[1]
+            end)
+            Line("Big items", ORANGE, big, "None yet")
+            Line("Won", {1, 1, 1}, won, "Nothing yet")
+            Line("Seen drop", {1, 1, 1}, seen, "None", true)
         end
-        -- A to Z by name (an item still loading sorts as "Item <ID>" until it arrives, then the tab sorts again)
-        local sortNames = {}
-        for _, entry in ipairs(seen) do
-            local item = Shared.ItemName(entry[1], RefreshSoon)
-            sortNames[entry[1]] = string.lower(item and item.name or ("Item " .. entry[1]))
-        end
-        table.sort(seen, function(a, b)
-            local nameA, nameB = sortNames[a[1]], sortNames[b[1]]
-            if nameA ~= nameB then
-                return nameA < nameB
-            end
-            return a[1] < b[1]
-        end)
-        Line("Big items", ORANGE, big, "None yet")
-        Line("Won", {1, 1, 1}, won, "Nothing yet")
-        Line("Seen drop", {1, 1, 1}, seen, "None", true)
     end
     return y + 4
 end
@@ -667,8 +721,44 @@ function ScubaSounds:CreateOfficerPage(frame)
         end)
     ScubaSounds:CreateLabel(page, recent, "Last 4 months only")
     ui.older = page:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    ui.older:SetPoint("TOPRIGHT", -GRID_LEFT - 4, -58)
+    ui.older:SetPoint("TOPRIGHT", -GRID_LEFT - 4, -35)
     ui.older:SetTextColor(1, 0.5, 0.25)
+
+    -- Search: names, and items won or seen, at once. Escape empties it
+    local search = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+    search:SetSize(SEARCH_WIDTH, SEARCH_HEIGHT)
+    search:SetPoint("TOPRIGHT", -GRID_LEFT - 4, -53)
+    search:SetAutoFocus(false)
+    search:SetFontObject("GameFontHighlightSmall")
+    search:SetMaxLetters(40)
+    search.IsScubaSoundsInput = true -- see ClearInputFocus
+    local hint = search:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    hint:SetPoint("LEFT", 1, 0)
+    hint:SetText("Search")
+    search:SetScript("OnTextChanged", function(self)
+        local text = self:GetText() or ""
+        hint:SetShown(text == "")
+        local query = string.lower(strtrim(text))
+        query = query ~= "" and query or nil
+        if query ~= ui.query then
+            ui.query = query
+            ScubaSounds:RefreshOfficer()
+        end
+    end)
+    search:SetScript("OnEnterPressed", search.ClearFocus)
+    search:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    search:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Search names and items", 1, 1, 1)
+        GameTooltip:AddLine("Shows the characters or people whose name matches, and anyone who won or saw a " ..
+                                "matching item (their details then show only those items)", 1, 0.82, 0, true)
+        GameTooltip:Show()
+    end)
+    search:SetScript("OnLeave", GameTooltip_Hide)
+    ui.search = search
 
     -- Column headers: click to sort, again to flip
     ui.width = OPTIONS_WIDTH - GRID_LEFT - 36
@@ -829,8 +919,35 @@ function ScubaSounds:RefreshOfficer()
             })
         end
     end
+    -- A search: names first; anyone else stays if an item they won or saw matches, their details showing only those (a
+    -- person only the characters with one)
+    local query = ui.query
+    local total = #entries
+    if query then
+        local kept = {}
+        for _, entry in ipairs(entries) do
+            local named = Matches(entry.name, query)
+            for key in pairs(people and entry.stats.characters or {}) do
+                named = named or Matches(Shown:DisplayName(key), query)
+            end
+            if named then
+                table.insert(kept, entry)
+            else
+                local sees = false
+                for key in pairs(entry.stats.characters) do
+                    sees = sees or HasItemMatch(characters[key], Shown:ClassOf(key), query)
+                end
+                if sees then
+                    entry.itemQuery = query
+                    table.insert(kept, entry)
+                end
+            end
+        end
+        entries = kept
+    end
     ui.empty:SetShown(#entries == 0)
-    ui.empty:SetText(#Shown:GuildRaids() == 0 and "No raids recorded yet." or "Nobody attended the raids that count here.")
+    ui.empty:SetText((#Shown:GuildRaids() == 0 and "No raids recorded yet.") or
+                         (total > 0 and "No names or items match.") or "Nobody attended the raids that count here.")
 
     -- In a raid: the people in it first, then everyone else
     local sections
@@ -896,21 +1013,28 @@ function ScubaSounds:RefreshOfficer()
                         -- One row per character, each opening to its own details
                         local chars = {}
                         for key in pairs(entry.stats.characters) do
-                            table.insert(chars, {
-                                key = entry.key .. "|" .. key,
-                                name = Shown:DisplayName(key),
-                                character = key,
-                                stats = characters[key]
-                            })
+                            local class = Shown:ClassOf(key)
+                            local sees = entry.itemQuery and HasItemMatch(characters[key], class, entry.itemQuery)
+                            -- A search by item lists only the characters that saw one
+                            if not entry.itemQuery or sees then
+                                table.insert(chars, {
+                                    key = entry.key .. "|" .. key,
+                                    name = Shown:DisplayName(key),
+                                    character = key,
+                                    stats = characters[key],
+                                    itemQuery = entry.itemQuery
+                                })
+                            end
                         end
                         for _, character in ipairs(Sorted(chars)) do
                             if Row(character, 4 + OFFICER_INDENT, true) then
                                 y = LayOutDetails(character.stats, 4 + 2 * OFFICER_INDENT, y,
-                                    Shown:ClassOf(character.character))
+                                    Shown:ClassOf(character.character), character.itemQuery)
                             end
                         end
                     else
-                        y = LayOutDetails(entry.stats, 4 + OFFICER_INDENT, y, Shown:ClassOf(entry.character))
+                        y = LayOutDetails(entry.stats, 4 + OFFICER_INDENT, y, Shown:ClassOf(entry.character),
+                            entry.itemQuery)
                     end
                 end
             end

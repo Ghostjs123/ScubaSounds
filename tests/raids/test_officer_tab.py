@@ -60,6 +60,9 @@ class Officer(Tab):
                 current.append(line)
         return [section for section in out if section]
 
+    def search(self, text):
+        self.c.run('local s = ScubaSounds.UI.Officer.search; s:SetText("%s"); s.scripts.OnTextChanged(s)' % text)
+
     def open_row(self, index):
         self.c.run("ScubaSounds:RefreshOfficer(); local r = ScubaSounds.UI.Officer.rows.used[%d]; r.scripts.OnClick(r)"
                    % index)
@@ -324,6 +327,125 @@ def seen_drop_lists_only_what_the_character_could_use():
     check("Item %d " % quest in shown, "the quest item was left out")
     after = numbers([r for r in tab.rows() if r == rows[mage_index - 1]][0])
     check(after == before, "Drops seen changed: %r -> %r" % (before, after))
+
+
+@test
+def big_items_dont_count_as_drops_seen():
+    tab = Officer()
+    rows = tab.rows()
+    index = [i for i, r in enumerate(rows, 1) if r.startswith("R Bear Mon |")][0]
+    before = numbers(rows[index - 1])[3]
+    tab.open_row(index)
+    cells = [line for line in tab.shown().split("\n") if line.startswith("C ") and "×" in line]
+    item, times = None, 0
+    for line in cells:
+        parts = line.split(" ")
+        item, times = int(parts[2]), int(parts[-1].lstrip("×"))
+        break
+    check(item, "nothing seen")
+    tab.c.run('ScubaSounds.Data.BigItemIdsMap = {["%d"] = true}' % item)
+    shown = tab.shown()
+    after = numbers([r for r in tab.rows() if r.startswith("R Bear Mon |")][0])[3]
+    check(after == before - times, "Drops seen %d -> %d, item seen %d times" % (before, after, times))
+    check("Item %d " % item not in shown, "the big item is still under Seen drop")
+
+
+def a_seen_item(tab, name="Bear Mon"):
+    """An item under a character's Seen drop: (item ID, its cell line)."""
+    rows = tab.rows()
+    index = [i for i, r in enumerate(rows, 1) if r.startswith("R %s |" % name)][0]
+    tab.open_row(index)
+    cells = [line for line in tab.shown().split("\n") if line.startswith("C ") and "×" in line]
+    tab.open_row(index)
+    return int(cells[0].split(" ")[2])
+
+
+@test
+def searching_a_name_keeps_only_matching_rows():
+    tab = Officer()
+    everyone = len(tab.rows())
+    tab.search("BEAR")
+    rows = tab.rows()
+    check(rows and len(rows) < everyone, "%d of %d rows" % (len(rows), everyone))
+    check(all("bear" in r.split(" | ")[0].lower() for r in rows), "a row not named bear: %r" % rows)
+    check(not any(line.startswith("C ") for line in tab.shown().split("\n")), "a name match opened its details")
+    tab.c.run('local s = ScubaSounds.UI.Officer.search; s.scripts.OnEscapePressed(s); s.scripts.OnTextChanged(s)')
+    check(len(tab.rows()) == everyone, "escape didn't bring everyone back")
+
+
+@test
+def searching_an_item_keeps_whoever_saw_it_showing_just_that_item():
+    tab = Officer()
+    item = a_seen_item(tab)
+    tab.search("item %d" % item)
+    shown = tab.shown()
+    rows = tab.rows()
+    check(any(r.startswith("R Bear Mon |") for r in rows), "Bear Mon saw it but isn't listed:\n" + shown)
+    check(not any(line.startswith("C ") for line in shown.split("\n")), "the search opened rows:\n" + shown)
+    index = [i for i, r in enumerate(rows, 1) if r.startswith("R Bear Mon |")][0]
+    tab.open_row(index)
+    cells = [line for line in tab.shown().split("\n") if line.startswith("C ") and "×" in line]
+    check(cells and all(line.split(" ")[2] == str(item) for line in cells), "other seen items shown: %r" % cells)
+
+
+@test
+def searching_an_item_in_the_people_view_lists_the_characters_that_saw_it():
+    tab = Officer()
+    item = a_seen_item(tab)
+    tab.c.run('ScubaSounds_Options.OfficerView = "people"')
+    tab.search("item %d" % item)
+    check(tab.rows(), "nobody listed")
+    check(not any(line.startswith("C ") for line in tab.shown().split("\n")), "the search opened rows")
+    # Open a person, then each of their characters listed
+    tab.open_row(1)
+    for i in range(2, len(tab.rows()) + 1):
+        if tab.rows()[i - 1].startswith("R ") and i > 1:
+            tab.open_row(i)
+            break
+    shown = tab.shown()
+    cells = [line for line in shown.split("\n") if line.startswith("C ") and "×" in line]
+    check(cells and all(line.split(" ")[2] == str(item) for line in cells), "other seen items shown: %r" % cells)
+
+
+WON_BY = r"""
+function(person)
+    local items = {}
+    for _, lockout in ipairs(ScubaSounds.Raids.Shown:GuildRaids()) do
+        for _, drop in ipairs(lockout.drops) do
+            if drop.status and drop.status.kind == "won" and drop.status.person == person then
+                items[drop.item] = true
+            end
+        end
+    end
+    local out = {}
+    for item in pairs(items) do table.insert(out, item) end
+    table.sort(out)
+    return table.concat(out, ",")
+end
+"""
+
+
+@test
+def searching_an_item_someone_won_keeps_them_showing_just_that_item():
+    tab = Officer()
+    winner = [r for r in tab.rows() if numbers(r)[1] >= 2][0][2:].split(" | ")[0]
+    won = [int(i) for i in tab.c.eval(WON_BY)(winner.lower()).split(",") if i]
+    check(len(won) >= 2, "%s won too little: %r" % (winner, won))
+    item = won[0]
+    tab.search("item %d" % item)
+    rows = tab.rows()
+    check(any(r.startswith("R %s |" % winner) for r in rows), "%s won it but isn't listed" % winner)
+    index = [i for i, r in enumerate(rows, 1) if r.startswith("R %s |" % winner)][0]
+    tab.open_row(index)
+    shown_items = {int(line.split(" ")[2]) for line in tab.shown().split("\n") if line.startswith("C Item ")}
+    check(shown_items == {item}, "other items shown: %r" % shown_items)
+
+
+@test
+def a_search_matching_nothing_says_so():
+    tab = Officer()
+    tab.search("zzzz nothing")
+    check(tab.rows() == [] and "E No names or items match." in tab.shown(), tab.shown())
 
 
 @test

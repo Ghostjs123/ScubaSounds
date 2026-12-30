@@ -7,12 +7,13 @@ RAIDERS = ["Bear Mon", "Scuba Fish", "Kay Mon", "Loot Bank", "Dee Chanter", "Pug
            "Raider Eight", "Raider Nine", "Raider Ten"]
 
 
-def in_raid(client, zone=MC, saved=False):
-    """client in a 10-man raid group inside MC (saved: already saved to the lockout)."""
+def in_raid(client, zone=MC, saved=False, inside=len(RAIDERS)):
+    """client in a 10-man raid group inside MC (saved: already saved to the lockout; inside: how many of the group are
+    in the instance, the rest outside)."""
     c = client
     for i, name in enumerate(RAIDERS, 1):
         c.run('GROUP[%d] = {name = "%s", class = "%s", zone = "%s", online = true}' % (
-            i, name, "MAGE" if name == "Pug Person" else "WARRIOR", zone))
+            i, name, "MAGE" if name == "Pug Person" else "WARRIOR", zone if i <= inside else "Orgrimmar"))
     c.run('GUILD_ROSTER = {}')
     for name in RAIDERS:
         if name != "Pug Person":

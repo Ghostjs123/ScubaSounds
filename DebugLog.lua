@@ -177,21 +177,22 @@ end
 
 -- A game event arriving at the addon's event frame: always counted, the first few of each kind logged with values
 function DebugLog:GameEvent(event, ...)
-    if not self.on then
+    if not self.on or type(event) ~= "string" then
         return
     end
-    local function note(...)
-        log.counts[event] = (log.counts[event] or 0) + 1
-        local seen = (detailed[event] or 0) + 1
-        detailed[event] = seen
-        if seen <= DETAILED_PER_EVENT then
+    -- Runs for every game event, hundreds a second in a battleground, so past the first few it only counts
+    local counts = log.counts
+    counts[event] = (counts[event] or 0) + 1
+    local seen = (detailed[event] or 0) + 1
+    detailed[event] = seen
+    if seen <= DETAILED_PER_EVENT then
+        safely(function(...)
             record("EVENT", {
                 event = event,
                 args = pack(...)
             })
-        end
+        end, ...)
     end
-    safely(note, ...)
 end
 
 -- Fire starting an addon event: its triggers' outcomes are gathered into one entry, written by FireEnd
@@ -280,14 +281,26 @@ end
 -- =================================================================
 -- Lua errors from ScubaSounds' files, passed on to the game's handler as before
 -- =================================================================
+-- Every Lua error from any addon goes through the error handler, and whatever runs inside ours (the game's own handler
+-- too, called from it) counts against ScubaSounds' script time limit. So it's only kept while the log is on
+local previousHandler, ourHandler
 local function hookErrors()
     if not (exists("geterrorhandler") and exists("seterrorhandler")) then
         record("NO_ERROR_HANDLER", {})
         return
     end
+    if ourHandler and geterrorhandler() == ourHandler then
+        return
+    end
     local previous = geterrorhandler()
-    seterrorhandler(function(message, ...)
+    previousHandler = previous
+    local handler
+    handler = function(message, ...)
         safely(function()
+            -- Another addon's handler put in after ours keeps calling it once it's given back
+            if handler ~= ourHandler or (log and not DebugLog.on) then
+                return
+            end
             local text = tostring(message)
             if text:find("ScubaSounds", 1, true) then
                 record("LUA_ERROR", {
@@ -299,9 +312,18 @@ local function hookErrors()
         if previous then
             return previous(message, ...)
         end
-    end)
+    end
+    ourHandler = handler
+    seterrorhandler(handler)
 end
 safely(hookErrors)
+
+-- Gives the error handler back, unless another addon has put its own in after ours
+local function unhookErrors()
+    if ourHandler and exists("geterrorhandler") and geterrorhandler() == ourHandler then
+        seterrorhandler(previousHandler)
+    end
+end
 
 -- =================================================================
 -- On / off
@@ -322,6 +344,8 @@ frame:SetScript("OnEvent", function(self, event, name)
             for _, entry in ipairs(held) do
                 table.insert(log.entries, entry)
             end
+        else
+            safely(unhookErrors)
         end
         held = nil
     elseif event == "PLAYER_LOGIN" then
@@ -336,6 +360,7 @@ function ScubaSounds:ToggleDebugLog()
     if not log.enabled then
         log.enabled = true
         DebugLog.on = true
+        safely(hookErrors)
         safely(sessionStart)
         ScubaSounds:SendMessage(string.format("Debug log on (%d entries). It records what the game and the addon do " ..
                                                   "until you turn it off. /reload or log out to save it to disk",
@@ -345,6 +370,7 @@ function ScubaSounds:ToggleDebugLog()
         log.enabled = false
         DebugLog.on = false
         DebugLog.firing = nil
+        safely(unhookErrors)
         ScubaSounds:SendMessage(string.format("Debug log off (%d entries kept). /ss debug log clear to delete them",
             #log.entries))
     end

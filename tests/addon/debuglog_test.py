@@ -11,6 +11,7 @@ lua.execute("SECRET = {}; issecretvalue = function(v) return v == SECRET end")
 lua.execute("""
 PASSED = {}
 HANDLER = function(m) table.insert(PASSED, m) end
+GAME_HANDLER = HANDLER
 geterrorhandler = function() return HANDLER end
 seterrorhandler = function(f) HANDLER = f end
 ScubaSounds_DebugLog = {} -- a fresh saved variable (the harness would otherwise answer every unknown global)
@@ -57,7 +58,8 @@ local function last() local e = ScubaSounds_DebugLog.entries; return e[#e] end
 -- Logged while loading, then dropped since the log is off
 D:RegisterFailed("NOT_AN_EVENT", "unknown event")
 load()
-table.insert(out, "loaded off: enabled=" .. tostring(ScubaSounds_DebugLog.enabled) .. " entries=" .. #ScubaSounds_DebugLog.entries)
+table.insert(out, "loaded off: enabled=" .. tostring(ScubaSounds_DebugLog.enabled) .. " entries=" .. #ScubaSounds_DebugLog.entries ..
+  " game's error handler back=" .. tostring(HANDLER == GAME_HANDLER))
 
 S:ToggleDebugLog()
 local start = last()
@@ -125,7 +127,8 @@ table.insert(out, "off: last=" .. last().kind .. " | " .. printed[#printed])
 ScubaSounds_OnEvent(ScubaSounds_EventFrame, "PLAYER_MONEY", 1)
 S:Fire("SpellCast", campfire)
 HANDLER("Interface/AddOns/ScubaSounds/Audio.lua:10: boom")
-table.insert(out, "nothing while off: " .. tostring(#ScubaSounds_DebugLog.entries == before))
+table.insert(out, "nothing while off: " .. tostring(#ScubaSounds_DebugLog.entries == before) ..
+  " game's error handler back=" .. tostring(HANDLER == GAME_HANDLER))
 S:ClearDebugLog()
 table.insert(out, "cleared: " .. #ScubaSounds_DebugLog.entries .. " " .. printed[#printed])
 return table.concat(out, "\n")

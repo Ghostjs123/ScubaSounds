@@ -4,6 +4,8 @@
 --                                   how many bosses the raid has; z = part of a test raid (/ss debug liveraid)
 --   pin   {r, l?}                   the author's character entered the raid instance
 --   pout  {r, l?}                   ...and left it (left the instance or the raid group, or logged out)
+--   open  {r, l?, m?}               a raid started: 10 or more of the group inside the instance (m), before it had a
+--                                   lockout
 --   bind  {r, l}                    the author's entries in raid r without a lockout (written before the first kill)
 --                                   belong to lockout l
 --   drop  {r, l?, x, i, g?, m?, a?} an epic or better item dropped: drop key, item ID, boss guess, who was in the
@@ -35,6 +37,7 @@ Entries.RAID_KINDS = {
     kill = true,
     pin = true,
     pout = true,
+    open = true,
     bind = true,
     drop = true,
     recv = true,
@@ -170,6 +173,11 @@ local SCHEMAS = {
     pout = {
         r = IsText,
         l = optionalWhole
+    },
+    open = {
+        r = IsText,
+        l = optionalWhole,
+        m = optionalNames
     },
     bind = {
         r = IsText,

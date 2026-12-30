@@ -269,6 +269,27 @@ def officers_delete_a_whole_raid_from_its_header():
 
 
 @test
+def a_raid_shows_once_started_and_takes_officer_changes_once_it_has_its_lockout():
+    tab = Tab(saved=False)
+    tab.c.step(5)
+    shown = tab.shown()
+    print("    " + shown.replace("\n", "\n    "))
+    check(shown.startswith("H Molten Core · ") and "| Live · 0 bosses · 9 present · 1 inside now | Sync" in shown, shown)
+    tab.c.run("local h = ScubaSounds.UI.Raids.headers.used[1]; h.scripts.OnClick(h, 'RightButton')")
+    check(tab.menu() == "", "officer changes on a raid without its lockout")
+    tab.click_header()
+    shown = tab.shown()
+    check("L Present: Bear Mon" in shown, shown)
+    check(tab.c.eval("#ScubaSounds.UI.Raids.addButtons.used") == 0, "an Add drop button before the lockout")
+    rec.kill_boss(tab.c)
+    shown = tab.shown()
+    check("| Live · 1 boss ·" in shown and "L Present: Bear Mon" in shown, "it closed or didn't move:\n" + shown)
+    check(tab.c.eval("#ScubaSounds.UI.Raids.addButtons.used") == 1, "no Add drop button once the lockout is known")
+    tab.c.run("local h = ScubaSounds.UI.Raids.headers.used[1]; h.scripts.OnClick(h, 'RightButton')")
+    check("Delete raid" in strip_colors(tab.menu()), "no raid menu once the lockout is known")
+
+
+@test
 def non_officers_get_no_raid_menu():
     tab = Tab(rank=3)
     a_night(tab)

@@ -149,6 +149,106 @@ def a_bind_for_another_raid_claims_nothing():
     check(log.attended(L1) == [], "attended %r" % log.attended(L1))
 
 
+GROUP_A = ["Bear Mon", "Scuba Fish", "Kay Mon", "Loot Bank", "Dee Chanter", "Pug Person", "Raider Seven",
+           "Raider Eight", "Raider Nine", "Raider Ten"]
+GROUP_B = ["Other %d" % i for i in range(1, 11)]
+
+
+def start(log, author, t, roster, raid=MC, lockout=None):
+    data = {"r": raid, "m": roster}
+    if lockout is not None:
+        data["l"] = lockout
+    return log.write(author, "open", t, **data)
+
+
+def listed(log):
+    state = log.state()
+    return [state.list[i] for i in range(1, len(state.list) + 1)]
+
+
+@test
+def a_started_raid_shows_before_it_has_a_lockout():
+    log = Log()
+    log.write("Bear Mon", "pin", T0 - 10 * MINUTE, r=MC)
+    start(log, "Scuba Fish", T0, GROUP_A)
+    drop(log, "Kay Mon", T0 + 20 * MINUTE, "r1:%d" % SULF, SULF, lockout=None)
+    raids = listed(log)
+    check(len(raids) == 1, "listed %d" % len(raids))
+    raid = raids[0]
+    check(raid.temp is True and raid.raid == MC and raid.started == T0 and raid.firstKill is None,
+          "raid %r %r %r" % (raid.id, raid.started, raid.firstKill))
+    check(len(raid.drops) == 1, "the drop before any kill")
+    attended = sorted(k for k, v in raid.attended.items() if v)
+    check(len(attended) == 10 and "bear mon" in attended, "present %r" % attended)
+
+
+@test
+def the_first_bind_moves_the_started_raid_onto_its_lockout():
+    log = Log()
+    log.write("Bear Mon", "pin", T0 - 10 * MINUTE, r=MC)
+    start(log, "Scuba Fish", T0, GROUP_A)
+    drop(log, "Kay Mon", T0 + 20 * MINUTE, "r1:%d" % SULF, SULF, lockout=None)
+    kill(log, "Loot Bank", T0 + HOUR, "Lucifron", 663, roster=GROUP_A)
+    log.write("Bear Mon", "bind", T0 + HOUR + 5, r=MC, l=L1)
+    raids = listed(log)
+    check(len(raids) == 1 and raids[0].id == L1 and not raids[0].temp, "listed %r" % [r.id for r in raids])
+    check(raids[0].started == T0 and raids[0].firstKill == T0 + HOUR, "started %r" % raids[0].started)
+    check(len(raids[0].drops) == 1, "the drop from before the kill moved with it")
+    check("bear mon" in log.attended(L1), "attended %r" % log.attended(L1))
+
+
+@test
+def a_start_whose_writer_never_binds_still_finds_its_lockout():
+    log = Log()
+    start(log, "Scuba Fish", T0, GROUP_A)  # left before the first kill
+    log.write("Bear Mon", "pin", T0 + 5 * MINUTE, r=MC)
+    kill(log, "Loot Bank", T0 + HOUR, "Lucifron", 663, roster=GROUP_A[:9])
+    log.write("Bear Mon", "bind", T0 + HOUR + 5, r=MC, l=L1)
+    ids = [r.id for r in listed(log)]
+    check(ids == [L1], "listed %r" % ids)
+
+
+@test
+def copies_of_a_start_are_one_raid():
+    log = Log()
+    start(log, "Scuba Fish", T0, GROUP_A)
+    start(log, "Bear Mon", T0 + 3, GROUP_A)
+    start(log, "Raider Ten", T0 + 400, GROUP_A[5:])
+    raids = listed(log)
+    check(len(raids) == 1 and raids[0].started == T0, "listed %d" % len(raids))
+
+
+@test
+def two_groups_in_the_same_raid_stay_apart():
+    log = Log()
+    start(log, "Scuba Fish", T0, GROUP_A)
+    start(log, "Other 1", T0 + 30, GROUP_B)
+    log.write("Bear Mon", "pin", T0 + 60, r=MC)
+    log.write("Other 2", "pin", T0 + 60, r=MC)
+    raids = listed(log)
+    check(len(raids) == 2, "listed %d" % len(raids))
+    for raid in raids:
+        attended = sorted(k for k, v in raid.attended.items() if v)
+        check(len(attended) == 10, "present %r" % attended)
+    kill(log, "Bear Mon", T0 + HOUR, "Lucifron", 663, roster=GROUP_A)
+    log.write("Bear Mon", "bind", T0 + HOUR + 5, r=MC, l=L1)
+    kill(log, "Other 2", T0 + HOUR, "Lucifron", 663, lockout=L2, roster=GROUP_B)
+    log.write("Other 2", "bind", T0 + HOUR + 5, r=MC, l=L2)
+    ids = sorted(r.id for r in listed(log))
+    check(ids == [L1, L2], "listed %r" % ids)
+    check("other 2" not in log.attended(L1) and "bear mon" not in log.attended(L2), "groups mixed")
+
+
+@test
+def a_start_in_another_raid_claims_nothing():
+    log = Log()
+    start(log, "Scuba Fish", T0, GROUP_A, raid="Blackwing Lair")
+    log.write("Bear Mon", "pin", T0 + 60, r=MC)
+    raids = listed(log)
+    check(len(raids) == 1 and raids[0].raid == "Blackwing Lair", "listed %r" % [r.raid for r in raids])
+    check(raids[0].presence["bear mon"] is None, "the MC pin went to the BWL raid")
+
+
 # =================================================================
 # Presence and attendance
 # =================================================================
@@ -657,6 +757,69 @@ def a_late_trade_from_an_old_lockout_still_counts():
     check(log.status(L1, "m:abc:1") == "won:bear mon", log.status(L1, "m:abc:1"))
 
 
+def collected(log, item=SULF, key=None):
+    """Loot Bank collecting item by master loot in L1, after the first kill."""
+    key = key or "m1:%d:1" % item
+    kill(log, "Bear Mon", T0, "Lucifron", 663)
+    role(log, "Bear Mon", T0 + 60, "col", ["Loot Bank"])
+    drop(log, "Loot Bank", T0 + 5 * MINUTE, key, item)
+    recv(log, "Loot Bank", T0 + 5 * MINUTE + 5, item, "ml", x=key, p="Loot Bank")
+    return key
+
+
+@test
+def a_trade_only_the_receiver_recorded_still_moves_the_item():
+    log = Log()
+    key = collected(log)
+    log.write("Bear Mon", "recv", T0 + HOUR, i=SULF, v="trade", f="Loot Bank")
+    check(log.status(L1, key) == "won:bear mon", log.status(L1, key))
+
+
+@test
+def a_trade_both_sides_recorded_happens_once():
+    log = Log()
+    key = collected(log)
+    step(log, "Loot Bank", T0 + HOUR, "trade", SULF, p="Bear Mon")
+    log.write("Bear Mon", "recv", T0 + HOUR + 1, i=SULF, v="trade", f="Loot Bank")
+    drop_ = log.drop(L1, key)
+    check(drop_.status.kind == "won" and drop_.status.person == "bear mon", log.status(L1, key))
+    check(drop_.status.before.kind == "with", "traded twice: before %s" % drop_.status.before.kind)
+
+
+@test
+def an_item_traded_on_after_its_window_was_said_to_end_was_still_held():
+    log = Log()
+    key = collected(log)
+    step(log, "Loot Bank", T0 + HOUR, "window", SULF)  # too early, but recorded
+    step(log, "Loot Bank", T0 + 90 * MINUTE, "trade", SULF, p="Bear Mon")
+    check(log.status(L1, key) == "won:bear mon", log.status(L1, key))
+
+
+@test
+def a_trade_prefers_a_copy_held_for_the_raid_over_ones_own():
+    log = Log()
+    kept = collected(log, key="m1:%d:1" % SULF)
+    step(log, "Loot Bank", T0 + 10 * MINUTE, "window", SULF)  # the first copy became Loot Bank's own
+    held = "m2:%d:1" % SULF
+    drop(log, "Loot Bank", T0 + 20 * MINUTE, held, SULF)
+    recv(log, "Loot Bank", T0 + 20 * MINUTE + 5, SULF, "ml", x=held, p="Loot Bank")
+    step(log, "Loot Bank", T0 + 30 * MINUTE, "trade", SULF, p="Bear Mon")
+    check(log.status(L1, kept) == "won:loot bank", log.status(L1, kept))
+    check(log.status(L1, held) == "won:bear mon", log.status(L1, held))
+
+
+@test
+def a_disenchanter_trading_on_what_they_couldnt_use_didnt_disenchant_it():
+    log = Log()
+    key = collected(log)
+    role(log, "Bear Mon", T0 + 61, "de", ["Dee Chanter"])
+    step(log, "Loot Bank", T0 + HOUR, "trade", SULF, p="Dee Chanter")
+    log.write("Dee Chanter", "recv", T0 + HOUR + 1, i=SULF, v="trade", f="Loot Bank", u=True)
+    check(log.status(L1, key) == "de:dee chanter", log.status(L1, key))
+    log.write("Kay Mon", "recv", T0 + HOUR + 60, i=SULF, v="trade", f="Dee Chanter")
+    check(log.status(L1, key) == "won:kay mon", log.status(L1, key))
+
+
 # =================================================================
 # Corrections
 # =================================================================
@@ -781,6 +944,22 @@ def a_drop_is_seen_by_whoever_was_inside_when_it_dropped():
     stayed(log, "Scuba Fish", T0 + 2 * HOUR, T0 + 3 * HOUR)
     drop(log, "Kay Mon", T0 + 30, "m:abc:1", SULF, m=["No Addon"])
     check(log.seen(L1, "m:abc:1") == ["bear mon", "no addon"], log.seen(L1, "m:abc:1"))
+
+
+@test
+def a_drop_from_receipts_was_seen_by_whoever_was_at_the_nearest_kill():
+    log = Log()
+    kill(log, "Bear Mon", T0, "Lucifron", 663, roster=["Bear Mon", "An Nelf", "Pug Person"])
+    kill(log, "Bear Mon", T0 + HOUR, "Magmadar", 664, roster=["Bear Mon", "Scuba Fish"])
+    # Master looted by someone without the addon: only the receipts
+    recv(log, "Bear Mon", T0 + 5 * MINUTE, SULF, "loot", p="Sev Laurence")
+    recv(log, "Bear Mon", T0 + 70 * MINUTE, TALIS, "loot", p="Sev Laurence")
+    first = log.state().lockouts[L1].drops[1]
+    second = log.state().lockouts[L1].drops[2]
+    check(sorted(k for k, v in first.seen.items() if v) == ["an nelf", "bear mon", "pug person"],
+          "first %r" % sorted(first.seen.keys()))
+    check(sorted(k for k, v in second.seen.items() if v) == ["bear mon", "scuba fish"],
+          "second %r" % sorted(second.seen.keys()))
 
 
 # =================================================================

@@ -86,7 +86,7 @@ local function TurnOffSampleForRealRaids()
     local guildRaid = false
     for _, lockout in ipairs(current and current.list or {}) do
         -- A test raid (/ss debug liveraid) isn't a real one
-        guildRaid = guildRaid or not lockout.test and IsGuildRaid(lockout, function(key)
+        guildRaid = guildRaid or lockout.firstKill and not lockout.test and IsGuildRaid(lockout, function(key)
             return Raids:IsGuildMember(key)
         end, knowsRoster)
     end

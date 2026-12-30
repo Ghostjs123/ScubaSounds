@@ -43,6 +43,7 @@ TARGET = {}
 
 issecretvalue = function(value) return SECRET[value] == true end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+table.wipe = wipe
 function GetTime() return CLOCK end
 function GetServerTime() return math.floor(NOW) end
 function GetFramerate() return 60 end

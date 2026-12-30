@@ -47,7 +47,7 @@ local Uncletouches = "Uncletouches"
 local Vimy = "Vimy"
 local Vitoli = "Vitoli"
 local Zarix = "Zarix"
-
+ 
 ScubaSounds.Data.PlayerNames = {
     [Arenthis] = {"Arenthis", "Arenthis Ofc"},
     [Beaten] = {"Bbofire", "Vbc", "Brotandre", "Bbqspice"},
@@ -69,7 +69,7 @@ ScubaSounds.Data.PlayerNames = {
     [Laak] = {"Laak", "Laak Luster"},
     [Leaflix] = {"Leaflix"},
     [Mangan] = {"Mangan", "Mangan Junior"},
-    [Nacho] = {"Nachô", "Robot Shark"},
+    [Nacho] = {"Nachô", "Robot Shark", "Robot Kaiju"},
     [Nigel] = {"Nigelsworth", "Nigel", "Nigel Mcdoogle"},
     [Nips] = {"Nips", "Lx", "Px", "Ni Ps"},
     [Pigglywiggly] = {"Piggly Wiggly", "Cosmic Creeper"},

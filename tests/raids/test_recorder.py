@@ -32,6 +32,59 @@ def entering_before_the_first_kill_then_killing_binds_everything():
 
 
 @test
+def ten_inside_starts_the_raid_before_any_kill():
+    c = Client("Bear Mon")
+    in_raid(c)
+    c.step(5)
+    starts = c.entries("open")
+    check(len(starts) == 1 and len(starts[0][2]["m"]) == 10 and "l" not in starts[0][2], "start %r" % starts)
+    raids = c.state().list
+    check(len(raids) == 1 and raids[1].temp and raids[1].raid == MC, "not listed before the kill")
+    kill_boss(c)
+    raids = c.state().list
+    check(len(raids) == 1 and raids[1].id == LOCKOUT and not raids[1].temp, "not moved onto the lockout")
+    c.step(60)
+    check(len(c.entries("open")) == 1, "started twice")
+
+
+@test
+def nine_inside_is_not_a_raid_yet():
+    c = Client("Bear Mon")
+    in_raid(c, inside=9)
+    c.step(30)
+    check(len(c.entries("open")) == 0, "started with 9 inside")
+    check(len(c.state().list) == 0, "listed with 9 inside")
+    c.run('GROUP[10].zone = "%s"' % MC)
+    c.step(20)  # no event for someone else zoning in: the regular check sees it
+    check(len(c.entries("open")) == 1, "the tenth zoning in didn't start it")
+
+
+@test
+def a_raid_with_a_lockout_already_needs_no_start():
+    c = Client("Bear Mon")
+    in_raid(c, saved=True)
+    c.step(30)
+    check(len(c.entries("open")) == 0, "a start for a raid that's listed already")
+
+
+@test
+def the_whole_raid_starts_it_once():
+    clients = [Client(n) for n in RAIDERS[:6]]
+    for c in clients:
+        in_raid(c, inside=9)
+    pump(clients, 5)
+    for c in clients:
+        c.run('GROUP[10].zone = "%s"' % MC)
+        c.fire("GROUP_ROSTER_UPDATE")
+    pump(clients, 30)
+    counts = [len(c.entries("open")) for c in clients]
+    print("    start entries on each client: %r" % counts)
+    check(all(n >= 1 for n in counts), "a client missed the start")
+    check(max(counts) < len(clients), "everyone wrote their own")
+    check(all(len(c.state().list) == 1 for c in clients), "more than one raid listed")
+
+
+@test
 def leaving_the_instance_and_logging_out_close_the_span():
     c = Client("Bear Mon")
     in_raid(c, saved=True)
@@ -313,6 +366,46 @@ def the_trade_window_ending_keeps_it_even_while_offline():
     steps = c.entries("step")
     check(len(steps) == 1 and steps[0][2]["s"] == "window", "steps %r" % steps)
     check(status(c, SULF) == ["won:loot bank"], status(c, SULF))
+
+
+WINDOW_LINE = "You may trade this item with players that were also eligible to loot this item for the next %s."
+
+
+@test
+def a_window_read_in_hrs_and_mins_lasts_its_hours():
+    c = collector_holding()
+    c.run('BAG_TOOLTIPS["0:1"] = {{"%s", 1, 1, 1}}' % (WINDOW_LINE % "1 hr 59 mins"))
+    c.fire("BAG_UPDATE_DELAYED")
+    c.step(3)
+    window = c.eval('ScubaSounds.Raids:Saved().recorder["loot bank"].windows[%d][1]' % SULF)
+    left = window - c.eval("NOW")
+    check(abs(left - (3600 + 59 * 60)) <= 5, "window ends in %r seconds" % left)
+
+
+@test
+def a_window_still_in_the_tooltip_hasnt_ended():
+    c = collector_holding()
+    c.run('BAG_TOOLTIPS["0:1"] = {{"%s", 1, 1, 1}}' % (WINDOW_LINE % "1 min"))
+    c.fire("BAG_UPDATE_DELAYED")
+    c.step(3)
+    # A minute and more later the tooltip still shows a window (the reading was off): not ended
+    c.run('BAG_TOOLTIPS["0:1"] = {{"%s", 1, 1, 1}}' % (WINDOW_LINE % "1 hour 1 min"))
+    c.step(125)
+    check(len(c.entries("step")) == 0, "ended while the tooltip still shows it: %r" % c.entries("step"))
+    check(status(c, SULF) == ["with:loot bank"], status(c, SULF))
+
+
+@test
+def a_trade_they_opened_still_names_them_from_the_trade_window():
+    c = collector_holding()
+    c.run('TradeFrameRecipientNameText = {GetText = function() return "Bear Mon" end}')
+    c.fire("TRADE_SHOW")  # no NPC unit
+    c.run('TRADE.player[1] = Link(%d)' % SULF)
+    c.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+    c.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    c.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+    steps = c.entries("step")
+    check(len(steps) == 1 and steps[0][2] == {"s": "trade", "i": SULF, "p": "Bear Mon"}, "steps %r" % steps)
 
 
 def disenchanter_holding(item=SULF):
